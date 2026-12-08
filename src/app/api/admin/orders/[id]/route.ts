@@ -1,77 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { maskAddress, maskPhoneNumber } from "@/lib/format";
 import { hasPermission } from "@/lib/permissions";
 import { requireAdmin } from "@/server/auth";
-import { getDb } from "@/server/db";
-import {
-  loadOrderWithHistory,
-  mapCustomerRow,
-  mapOrderItemRow,
-} from "@/server/queries";
+import { mutateDb, readDbSnapshot } from "@/server/db";
+import { buildOrderDetail } from "@/server/queries";
 import { PaymentMethod, PaymentStatus } from "@/types/domain";
-
-function buildOrderDetailResponse(
-  db: ReturnType<typeof getDb>,
-  orderId: string,
-  canViewFullCustomer: boolean
-) {
-  const orderRow = db
-    .prepare("SELECT * FROM orders WHERE id = ?")
-    .get(orderId) as Record<string, unknown> | undefined;
-  if (!orderRow) return null;
-
-  const order = loadOrderWithHistory(db, orderRow);
-  const custRow = db
-    .prepare("SELECT * FROM customers WHERE id = ?")
-    .get(order.customerId) as Record<string, unknown> | undefined;
-  const customer = custRow ? mapCustomerRow(custRow) : undefined;
-
-  const itemRows = db
-    .prepare("SELECT * FROM order_items WHERE order_id = ?")
-    .all(order.id) as Array<Record<string, unknown>>;
-  const items = itemRows.map(mapOrderItemRow);
-
-  const staffRow = order.assignedStaffId
-    ? (db
-        .prepare("SELECT name FROM admin_users WHERE id = ?")
-        .get(order.assignedStaffId) as { name: string } | undefined)
-    : undefined;
-
-  const customerView = !customer
-    ? {
-        id: "unknown",
-        name: "Unknown Customer",
-        phone: "—",
-        deliveryAddress: "—",
-        city: "—",
-        isMasked: !canViewFullCustomer,
-      }
-    : canViewFullCustomer
-      ? {
-          id: customer.id,
-          name: customer.name,
-          phone: customer.phone,
-          deliveryAddress: customer.deliveryAddress,
-          city: customer.city,
-          isMasked: false,
-        }
-      : {
-          id: customer.id,
-          name: customer.name,
-          phone: maskPhoneNumber(customer.phone),
-          deliveryAddress: maskAddress(customer.deliveryAddress, customer.city),
-          city: customer.city,
-          isMasked: true,
-        };
-
-  return {
-    ...order,
-    customer: customerView,
-    items,
-    itemCount: items.reduce((s, i) => s + i.quantity, 0),
-    assignedStaffName: staffRow?.name ?? "Unassigned",
-  };
-}
 
 export async function GET(
   _req: NextRequest,
@@ -81,25 +13,27 @@ export async function GET(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const db = getDb();
-  const canViewAll = hasPermission(auth.user.role, "orders:view_all");
-  const canViewFullCustomer = hasPermission(
-    auth.user.role,
-    "customers:view_full"
-  );
-
-  const detail = buildOrderDetailResponse(db, id, canViewFullCustomer);
-  if (!detail) {
+  const db = await readDbSnapshot();
+  const found = db.orders.find((o) => o.id === id);
+  if (!found) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }
-  if (!canViewAll && detail.assignedStaffId !== auth.user.id) {
+
+  const canViewAll = hasPermission(auth.user.role, "orders:view_all");
+  if (!canViewAll && found.assignedStaffId !== auth.user.id) {
     return NextResponse.json(
       { error: "You do not have permission to view this order." },
       { status: 403 }
     );
   }
 
-  return NextResponse.json({ order: detail });
+  const canViewFullCustomer = hasPermission(
+    auth.user.role,
+    "customers:view_full"
+  );
+  return NextResponse.json({
+    order: buildOrderDetail(db, found, canViewFullCustomer),
+  });
 }
 
 export async function PATCH(
@@ -124,52 +58,51 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
 
-  const db = getDb();
-  const existing = db
-    .prepare("SELECT * FROM orders WHERE id = ?")
-    .get(id) as Record<string, unknown> | undefined;
-  if (!existing) {
-    return NextResponse.json({ error: "Order not found." }, { status: 404 });
-  }
-
   const canViewAll = hasPermission(auth.user.role, "orders:view_all");
-  if (
-    !canViewAll &&
-    String(existing.assigned_staff_id ?? "") !== auth.user.id
-  ) {
-    return NextResponse.json(
-      { error: "You can only update orders assigned to you." },
-      { status: 403 }
-    );
-  }
-
-  const deliveryFee = Math.max(0, Number(body.deliveryFee) || 0);
-  const subtotal = Number(existing.subtotal);
-  const discountAmount = Number(existing.discount_amount);
-  const totalAmount = Math.max(0, subtotal - discountAmount + deliveryFee);
-  const now = new Date().toISOString();
-
-  db.prepare(
-    `UPDATE orders
-     SET payment_method = ?, payment_status = ?, delivery_fee = ?, total_amount = ?,
-         tracking_reference = ?, assigned_staff_id = ?, internal_notes = ?, updated_at = ?
-     WHERE id = ?`
-  ).run(
-    body.paymentMethod ?? String(existing.payment_method),
-    body.paymentStatus ?? String(existing.payment_status),
-    deliveryFee,
-    totalAmount,
-    body.trackingReference?.trim() || null,
-    body.assignedStaffId || (existing.assigned_staff_id ?? null),
-    body.internalNotes ?? String(existing.internal_notes ?? ""),
-    now,
-    id
-  );
-
   const canViewFullCustomer = hasPermission(
     auth.user.role,
     "customers:view_full"
   );
-  const detail = buildOrderDetailResponse(db, id, canViewFullCustomer);
-  return NextResponse.json({ order: detail });
+
+  try {
+    const order = await mutateDb((db) => {
+      const idx = db.orders.findIndex((o) => o.id === id);
+      if (idx === -1) throw new Error("Order not found.");
+      const existing = db.orders[idx];
+
+      if (!canViewAll && existing.assignedStaffId !== auth.user.id) {
+        throw new Error("You can only update orders assigned to you.");
+      }
+
+      const deliveryFee = Math.max(0, Number(body.deliveryFee) || 0);
+      const totalAmount = Math.max(
+        0,
+        existing.subtotal - existing.discountAmount + deliveryFee
+      );
+
+      db.orders[idx] = {
+        ...existing,
+        paymentMethod: body.paymentMethod ?? existing.paymentMethod,
+        paymentStatus: body.paymentStatus ?? existing.paymentStatus,
+        deliveryFee,
+        totalAmount,
+        trackingReference: body.trackingReference?.trim() || undefined,
+        assignedStaffId: body.assignedStaffId || existing.assignedStaffId,
+        internalNotes: body.internalNotes ?? existing.internalNotes,
+        updatedAt: new Date().toISOString(),
+      };
+
+      return buildOrderDetail(db, db.orders[idx], canViewFullCustomer);
+    });
+
+    return NextResponse.json({ order });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Failed to update order.";
+    const status = msg.includes("permission") || msg.includes("assigned")
+      ? 403
+      : msg.includes("not found")
+        ? 404
+        : 400;
+    return NextResponse.json({ error: msg }, { status });
+  }
 }

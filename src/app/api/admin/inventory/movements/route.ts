@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/server/auth";
-import { generateServerId, getDb } from "@/server/db";
-import { mapMovementRow, mapVariantRow } from "@/server/queries";
-import { InventoryMovementReason } from "@/types/domain";
+import { generateServerId, mutateDb } from "@/server/db";
+import { InventoryMovement, InventoryMovementReason } from "@/types/domain";
 
 export async function POST(req: NextRequest) {
   const auth = await requireAdmin("inventory:adjust");
@@ -31,15 +30,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const db = getDb();
   try {
-    const movement = db.transaction(() => {
-      const varRow = db
-        .prepare("SELECT * FROM product_variants WHERE id = ?")
-        .get(variantId) as Record<string, unknown> | undefined;
-      if (!varRow) throw new Error("Product variant not found.");
+    const movement = await mutateDb((db) => {
+      const vIdx = db.variants.findIndex((v) => v.id === variantId);
+      if (vIdx === -1) throw new Error("Product variant not found.");
 
-      const variant = mapVariantRow(varRow);
+      const variant = db.variants[vIdx];
       const nextQty = variant.availableQuantity + quantityChange;
       if (nextQty < 0) {
         throw new Error(
@@ -47,31 +43,21 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      db.prepare(
-        "UPDATE product_variants SET available_quantity = ? WHERE id = ?"
-      ).run(nextQty, variant.id);
+      db.variants[vIdx] = { ...variant, availableQuantity: nextQty };
 
-      const movId = generateServerId("mov");
-      const now = new Date().toISOString();
-      db.prepare(
-        `INSERT INTO inventory_movements (id, variant_id, quantity_change, reason, actor_id, actor_name, note, timestamp)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(
-        movId,
-        variant.id,
+      const created: InventoryMovement = {
+        id: generateServerId("mov"),
+        variantId: variant.id,
         quantityChange,
         reason,
-        auth.user.id,
-        auth.user.name,
-        body.note?.trim() || null,
-        now
-      );
-
-      const row = db
-        .prepare("SELECT * FROM inventory_movements WHERE id = ?")
-        .get(movId) as Record<string, unknown>;
-      return mapMovementRow(row);
-    })();
+        actorId: auth.user.id,
+        actorName: auth.user.name,
+        note: body.note?.trim() || undefined,
+        timestamp: new Date().toISOString(),
+      };
+      db.inventoryMovements.unshift(created);
+      return created;
+    });
 
     return NextResponse.json({ movement }, { status: 201 });
   } catch (err) {

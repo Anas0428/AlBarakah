@@ -17,7 +17,6 @@ function getLocalDevOrigins(): string[] {
 const nextConfig: NextConfig = {
   /* config options here */
   allowedDevOrigins: getLocalDevOrigins(),
-  serverExternalPackages: ["better-sqlite3"],
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

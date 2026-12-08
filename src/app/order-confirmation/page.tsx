@@ -8,7 +8,6 @@ import {
   Copy,
   ExternalLink,
   MessageCircle,
-  ShieldCheck,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
 import {
@@ -72,7 +71,7 @@ function ConfirmationContent() {
           catalog.
         </p>
         <Link
-          href="/store/catalog"
+          href="/catalog"
           className="mt-5 inline-flex rounded-xl bg-emerald-900 px-5 py-2.5 text-sm font-semibold text-white"
         >
           Return to Catalog
@@ -127,11 +126,10 @@ function ConfirmationContent() {
           </button>
 
           <Link
-            href="/orders"
+            href="/catalog"
             className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-xs font-medium text-stone-700 hover:bg-stone-100"
           >
-            <ShieldCheck className="h-4 w-4 text-emerald-800" />
-            View in Admin Orders
+            Continue Shopping
           </Link>
         </div>
       </div>

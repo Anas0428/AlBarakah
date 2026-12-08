@@ -127,9 +127,13 @@ export interface NavItemConfig {
   requiredAnyPermissions: Permission[];
 }
 
+export function getPortalPrefix(pathname: string): "/admin" | "/manager" {
+  return pathname.startsWith("/manager") ? "/manager" : "/admin";
+}
+
 export const ADMIN_NAV_ITEMS: NavItemConfig[] = [
   {
-    href: "/",
+    href: "",
     label: "Dashboard",
     description: "Sales, order statuses, and stock health",
     requiredAnyPermissions: ["dashboard:view"],

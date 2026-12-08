@@ -5,15 +5,15 @@ import { useRouter } from "next/navigation";
 import { useAdminAuth } from "@/context/AdminAuthContext";
 import { AdminLoginScreen } from "@/components/auth/AdminLoginScreen";
 
-export default function AdminLoginPage() {
+export default function ManagerLoginPage() {
   const router = useRouter();
   const { currentUser, authLoading } = useAdminAuth();
 
   useEffect(() => {
     if (!authLoading && currentUser) {
-      router.replace("/");
+      router.replace("/manager");
     }
   }, [authLoading, currentUser, router]);
 
-  return <AdminLoginScreen />;
+  return <AdminLoginScreen portal="manager" />;
 }

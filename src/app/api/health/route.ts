@@ -1,23 +1,18 @@
 import { connection, NextResponse } from "next/server";
-import { getDb } from "@/server/db";
+import { getDatabaseMode, readDbSnapshot } from "@/server/db";
 
 export async function GET() {
   await connection();
   try {
-    const db = getDb();
-    const products = (
-      db.prepare("SELECT COUNT(*) as c FROM products").get() as { c: number }
-    ).c;
-    const orders = (
-      db.prepare("SELECT COUNT(*) as c FROM orders").get() as { c: number }
-    ).c;
-    const customers = (
-      db.prepare("SELECT COUNT(*) as c FROM customers").get() as { c: number }
-    ).c;
+    const db = await readDbSnapshot();
     return NextResponse.json({
       status: "ok",
-      database: "sqlite",
-      counts: { products, orders, customers },
+      database: getDatabaseMode(),
+      counts: {
+        products: db.products.length,
+        orders: db.orders.length,
+        customers: db.customers.length,
+      },
     });
   } catch (err) {
     return NextResponse.json(

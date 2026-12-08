@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/server/auth";
-import { getDb } from "@/server/db";
-import { mapVariantRow } from "@/server/queries";
+import { mutateDb } from "@/server/db";
 
 export async function PATCH(
   req: NextRequest,
@@ -23,23 +22,21 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid threshold." }, { status: 400 });
   }
 
-  const db = getDb();
-  const exists = db
-    .prepare("SELECT id FROM product_variants WHERE id = ?")
-    .get(variantId);
-  if (!exists) {
+  try {
+    const variant = await mutateDb((db) => {
+      const idx = db.variants.findIndex((v) => v.id === variantId);
+      if (idx === -1) throw new Error("Product variant not found.");
+      db.variants[idx] = { ...db.variants[idx], lowStockThreshold: threshold };
+      return db.variants[idx];
+    });
+    return NextResponse.json({ variant });
+  } catch (err) {
     return NextResponse.json(
-      { error: "Product variant not found." },
+      {
+        error:
+          err instanceof Error ? err.message : "Product variant not found.",
+      },
       { status: 404 }
     );
   }
-
-  db.prepare(
-    "UPDATE product_variants SET low_stock_threshold = ? WHERE id = ?"
-  ).run(threshold, variantId);
-
-  const row = db
-    .prepare("SELECT * FROM product_variants WHERE id = ?")
-    .get(variantId) as Record<string, unknown>;
-  return NextResponse.json({ variant: mapVariantRow(row) });
 }

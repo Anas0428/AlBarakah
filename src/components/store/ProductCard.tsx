@@ -27,7 +27,7 @@ export function ProductCard({ product }: { product: ProductWithVariants }) {
 
   return (
     <Link
-      href={`/store/product/${product.id}`}
+      href={`/product/${product.id}`}
       className="group flex flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xs transition hover:-translate-y-0.5 hover:border-emerald-700/40 hover:shadow-md focus-visible:outline-2 focus-visible:outline-emerald-800"
     >
       <div className="relative aspect-square overflow-hidden bg-stone-100">

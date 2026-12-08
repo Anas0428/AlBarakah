@@ -52,7 +52,7 @@ export default function StoreCheckoutPage() {
           Add an item to your cart before starting WhatsApp checkout.
         </p>
         <Link
-          href="/store/catalog"
+          href="/catalog"
           className="mt-5 inline-flex rounded-xl bg-emerald-900 px-5 py-2.5 text-sm font-semibold text-white"
         >
           Browse Catalog
@@ -103,7 +103,7 @@ export default function StoreCheckoutPage() {
         `Order ${receipt.order.orderNumber} prepared for WhatsApp confirmation!`
       );
       router.push(
-        `/store/order-confirmation?orderNumber=${encodeURIComponent(
+        `/order-confirmation?orderNumber=${encodeURIComponent(
           receipt.order.orderNumber
         )}`
       );
@@ -121,7 +121,7 @@ export default function StoreCheckoutPage() {
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
       <div>
         <Link
-          href="/store/cart"
+          href="/cart"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-600 hover:text-emerald-900"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Back to Cart

@@ -1,14 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/server/auth";
-import { getDb } from "@/server/db";
-import {
-  loadOrderWithHistory,
-  mapCategoryRow,
-  mapMovementRow,
-  mapOrderItemRow,
-  mapProductRow,
-  mapVariantRow,
-} from "@/server/queries";
+import { readDbSnapshot } from "@/server/db";
 import {
   ActivityEvent,
   DateRangeFilter,
@@ -72,39 +64,9 @@ export async function GET(req: NextRequest) {
   };
 
   const { start, end } = resolveDateBounds(filter);
-  const db = getDb();
+  const db = await readDbSnapshot();
 
-  const orderRows = db
-    .prepare("SELECT * FROM orders")
-    .all() as Array<Record<string, unknown>>;
-  const orders = orderRows.map((r) => loadOrderWithHistory(db, r));
-
-  const orderItems = (
-    db
-      .prepare("SELECT * FROM order_items")
-      .all() as Array<Record<string, unknown>>
-  ).map(mapOrderItemRow);
-
-  const products = (
-    db.prepare("SELECT * FROM products").all() as Array<Record<string, unknown>>
-  ).map(mapProductRow);
-  const variants = (
-    db
-      .prepare("SELECT * FROM product_variants")
-      .all() as Array<Record<string, unknown>>
-  ).map(mapVariantRow);
-  const categories = (
-    db
-      .prepare("SELECT * FROM categories")
-      .all() as Array<Record<string, unknown>>
-  ).map(mapCategoryRow);
-  const movements = (
-    db
-      .prepare("SELECT * FROM inventory_movements")
-      .all() as Array<Record<string, unknown>>
-  ).map(mapMovementRow);
-
-  const ordersInRange = orders.filter((o) => {
+  const ordersInRange = db.orders.filter((o) => {
     const created = new Date(o.createdAt);
     return created >= start && created <= end;
   });
@@ -147,20 +109,22 @@ export async function GET(req: NextRequest) {
   const averageOrderValue =
     qualifyingOrderCount > 0 ? netSales / qualifyingOrderCount : 0;
 
-  const activeProductCount = products.filter((p) => p.status !== "archived").length;
-  const publishedProductCount = products.filter(
+  const activeProductCount = db.products.filter(
+    (p) => p.status !== "archived"
+  ).length;
+  const publishedProductCount = db.products.filter(
     (p) => p.status === "published"
   ).length;
-  const outOfStockVariantCount = variants.filter(
+  const outOfStockVariantCount = db.variants.filter(
     (v) => v.availableQuantity <= 0
   ).length;
-  const lowStockVariantCount = variants.filter(
+  const lowStockVariantCount = db.variants.filter(
     (v) => v.availableQuantity > 0 && v.availableQuantity <= v.lowStockThreshold
   ).length;
 
   const qualifyingOrderIds = new Set(qualifyingOrders.map((o) => o.id));
-  const productMap = new Map(products.map((p) => [p.id, p]));
-  const categoryMap = new Map(categories.map((c) => [c.id, c.name]));
+  const productMap = new Map(db.products.map((p) => [p.id, p]));
+  const categoryMap = new Map(db.categories.map((c) => [c.id, c.name]));
 
   const productAgg = new Map<
     string,
@@ -171,7 +135,7 @@ export async function GET(req: NextRequest) {
     { categoryName: string; revenue: number; units: number }
   >();
 
-  for (const item of orderItems) {
+  for (const item of db.orderItems) {
     if (!qualifyingOrderIds.has(item.orderId)) continue;
     const lineRevenue = item.quantity * item.unitPrice;
     const prod = productMap.get(item.productId);
@@ -238,7 +202,7 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const orderEvents: ActivityEvent[] = orders.flatMap((order) => {
+  const orderEvents: ActivityEvent[] = db.orders.flatMap((order) => {
     const latest = order.statusHistory[order.statusHistory.length - 1];
     if (!latest) return [];
     return [
@@ -253,8 +217,8 @@ export async function GET(req: NextRequest) {
     ];
   });
 
-  const varMap = new Map(variants.map((v) => [v.id, v]));
-  const inventoryEvents: ActivityEvent[] = movements.map((mov) => {
+  const varMap = new Map(db.variants.map((v) => [v.id, v]));
+  const inventoryEvents: ActivityEvent[] = db.inventoryMovements.map((mov) => {
     const variant = varMap.get(mov.variantId);
     const sign = mov.quantityChange > 0 ? "+" : "";
     return {

@@ -7,42 +7,10 @@ import React, {
   useEffect,
   useState,
 } from "react";
-import { hasAnyPermission, hasPermission, ROLE_DEFINITIONS } from "@/lib/permissions";
+import { hasAnyPermission, hasPermission } from "@/lib/permissions";
 import { analyticsService } from "@/services/analyticsService";
 import { apiJson } from "@/services/apiClient";
 import { AdminRole, AdminUser, Permission } from "@/types/domain";
-
-export const DEMO_STAFF_ACCOUNTS: Array<{
-  role: AdminRole;
-  name: string;
-  email: string;
-  password: string;
-}> = [
-  {
-    role: "OWNER_SUPER_ADMIN",
-    name: "Hamza Albarakah",
-    email: "hamza@albarakahtextile.com",
-    password: "Albarakah@2026",
-  },
-  {
-    role: "STORE_MANAGER",
-    name: "Sana Malik",
-    email: "sana.manager@albarakahtextile.com",
-    password: "Albarakah@2026",
-  },
-  {
-    role: "ORDER_STAFF",
-    name: "Kamran Iqbal",
-    email: "kamran.orders@albarakahtextile.com",
-    password: "Albarakah@2026",
-  },
-  {
-    role: "ANALYST_READ_ONLY",
-    name: "Nadia Javed",
-    email: "nadia.analytics@albarakahtextile.com",
-    password: "Albarakah@2026",
-  },
-];
 
 export interface ToastMessage {
   id: string;
@@ -54,9 +22,8 @@ interface AdminAuthContextValue {
   currentUser: AdminUser | null;
   authLoading: boolean;
   role: AdminRole;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<AdminUser>;
   logout: () => Promise<void>;
-  switchRole: (role: AdminRole) => Promise<void>;
   can: (permission: Permission) => boolean;
   canAny: (permissions: Permission[]) => boolean;
   dataVersion: number;
@@ -108,43 +75,21 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const login = useCallback(
-    async (email: string, password: string) => {
-      const res = await apiJson<{ user: AdminUser }>("/api/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-      });
-      setCurrentUser(res.user);
-      setDataVersion((v) => v + 1);
-      notify(
-        `Signed in as ${res.user.name} (${ROLE_DEFINITIONS[res.user.role].label})`,
-        "info"
-      );
-    },
-    [notify]
-  );
+  const login = useCallback(async (email: string, password: string) => {
+    const res = await apiJson<{ user: AdminUser }>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    });
+    setCurrentUser(res.user);
+    setDataVersion((v) => v + 1);
+    return res.user;
+  }, []);
 
   const logout = useCallback(async () => {
     await apiJson<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
     setCurrentUser(null);
-    notify("Signed out of admin portal.", "info");
+    notify("Signed out.", "info");
   }, [notify]);
-
-  const switchRole = useCallback(
-    async (nextRole: AdminRole) => {
-      const demoAccount = DEMO_STAFF_ACCOUNTS.find((a) => a.role === nextRole);
-      if (!demoAccount) return;
-      try {
-        await login(demoAccount.email, demoAccount.password);
-      } catch (err) {
-        notify(
-          err instanceof Error ? err.message : "Unable to switch role.",
-          "error"
-        );
-      }
-    },
-    [login, notify]
-  );
 
   const role: AdminRole = currentUser?.role ?? "ANALYST_READ_ONLY";
 
@@ -168,7 +113,7 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await analyticsService.resetDemoData();
       setDataVersion((v) => v + 1);
-      notify("SQLite database reset to initial demo state.", "info");
+      notify("Database reset to initial state.", "info");
     } catch (err) {
       notify(
         err instanceof Error ? err.message : "Failed to reset database.",
@@ -185,7 +130,6 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
         role,
         login,
         logout,
-        switchRole,
         can,
         canAny,
         dataVersion,

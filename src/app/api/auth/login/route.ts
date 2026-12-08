@@ -1,19 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ROLE_DEFINITIONS } from "@/lib/permissions";
 import { attachSessionCookie, isHttpsRequest } from "@/server/auth";
-import { getDb, verifyPassword } from "@/server/db";
+import { mutateDb, readDbSnapshot, verifyPassword } from "@/server/db";
+import { sanitizeAdminUser } from "@/server/queries";
 import { checkRateLimit, getClientIp } from "@/server/rateLimit";
-import { AdminRole, AdminUser } from "@/types/domain";
-
-interface LoginAdminRow {
-  id: string;
-  name: string;
-  email: string;
-  password_hash: string;
-  role: AdminRole;
-  status: "active" | "suspended";
-  last_active_at: string;
-}
 
 export async function POST(req: NextRequest) {
   const ip = getClientIp(req);
@@ -45,41 +34,40 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const db = getDb();
-  const row = db
-    .prepare("SELECT * FROM admin_users WHERE lower(email) = ?")
-    .get(email) as LoginAdminRow | undefined;
+  const snapshot = await readDbSnapshot();
+  const matched = snapshot.adminUsers.find(
+    (u) => u.email.toLowerCase() === email
+  );
 
-  if (!row || !verifyPassword(password, row.password_hash)) {
+  if (!matched || !verifyPassword(password, matched.passwordHash)) {
     return NextResponse.json(
       { error: "Invalid email or password." },
       { status: 401 }
     );
   }
 
-  if (row.status !== "active") {
+  if (matched.status !== "active") {
     return NextResponse.json(
       { error: "This staff account is suspended. Contact the Owner." },
       { status: 403 }
     );
   }
 
-  const now = new Date().toISOString();
-  db.prepare("UPDATE admin_users SET last_active_at = ? WHERE id = ?").run(
-    now,
-    row.id
+  const updatedUser = await mutateDb((db) => {
+    const idx = db.adminUsers.findIndex((u) => u.id === matched.id);
+    const now = new Date().toISOString();
+    if (idx !== -1) {
+      db.adminUsers[idx] = { ...db.adminUsers[idx], lastActiveAt: now };
+      return sanitizeAdminUser(db.adminUsers[idx]);
+    }
+    return sanitizeAdminUser(matched);
+  });
+
+  const res = NextResponse.json({ user: updatedUser });
+  return attachSessionCookie(
+    res,
+    updatedUser.id,
+    updatedUser.role,
+    isHttpsRequest(req)
   );
-
-  const user: AdminUser = {
-    id: row.id,
-    name: row.name,
-    email: row.email,
-    role: row.role,
-    permissions: ROLE_DEFINITIONS[row.role].permissions,
-    status: row.status,
-    lastActiveAt: now,
-  };
-
-  const res = NextResponse.json({ user });
-  return attachSessionCookie(res, user.id, user.role, isHttpsRequest(req));
 }

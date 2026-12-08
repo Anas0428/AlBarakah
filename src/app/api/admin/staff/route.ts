@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/server/auth";
-import { getDb } from "@/server/db";
-import { mapAdminUserRow } from "@/server/queries";
+import { readDbSnapshot } from "@/server/db";
+import { sanitizeAdminUser } from "@/server/queries";
 
 export async function GET() {
   const auth = await requireAdmin([
@@ -11,10 +11,8 @@ export async function GET() {
   ]);
   if (!auth.ok) return auth.response;
 
-  const db = getDb();
-  const rows = db
-    .prepare("SELECT id, name, email, role, status, last_active_at FROM admin_users")
-    .all() as Array<Record<string, unknown>>;
-
-  return NextResponse.json({ users: rows.map(mapAdminUserRow) });
+  const db = await readDbSnapshot();
+  return NextResponse.json({
+    users: db.adminUsers.map(sanitizeAdminUser),
+  });
 }

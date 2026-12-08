@@ -1,25 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/server/auth";
-
-const PROTECTED_ADMIN_PREFIXES = [
-  "/catalog",
-  "/inventory",
-  "/orders",
-  "/customers",
-  "/promotions",
-  "/staff",
-];
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/server/token";
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  const isAdminRoute =
-    pathname === "/" ||
-    PROTECTED_ADMIN_PREFIXES.some(
-      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-    );
+  // Redirect legacy /store URLs to root storefront
+  if (pathname === "/store" || pathname.startsWith("/store/")) {
+    const targetPath = pathname === "/store" ? "/" : pathname.slice("/store".length);
+    const url = new URL(targetPath, request.url);
+    url.search = request.nextUrl.search;
+    return NextResponse.redirect(url);
+  }
 
-  if (!isAdminRoute) {
+  const isAdminArea = pathname === "/admin" || pathname.startsWith("/admin/");
+  const isManagerArea =
+    pathname === "/manager" || pathname.startsWith("/manager/");
+
+  if (!isAdminArea && !isManagerArea) {
+    return NextResponse.next();
+  }
+
+  if (pathname === "/admin/login" || pathname === "/manager/login") {
     return NextResponse.next();
   }
 
@@ -27,21 +28,13 @@ export function proxy(request: NextRequest) {
   const session = token ? verifySessionToken(token) : null;
 
   if (!session) {
-    const loginUrl = new URL("/login", request.url);
-    return NextResponse.redirect(loginUrl);
+    const loginPath = isManagerArea ? "/manager/login" : "/admin/login";
+    return NextResponse.redirect(new URL(loginPath, request.url));
   }
 
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: [
-    "/",
-    "/catalog/:path*",
-    "/inventory/:path*",
-    "/orders/:path*",
-    "/customers/:path*",
-    "/promotions/:path*",
-    "/staff/:path*",
-  ],
+  matcher: ["/store", "/store/:path*", "/admin", "/admin/:path*", "/manager", "/manager/:path*"],
 };

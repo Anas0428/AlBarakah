@@ -3,107 +3,53 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle,
-  ArrowUpRight,
-  Boxes,
-  Download,
-  PackageCheck,
-  Receipt,
-  TrendingUp,
+  ArrowRight,
+  Check,
+  Copy,
+  MessageCircle,
+  ShieldCheck,
+  Sparkles,
+  Truck,
 } from "lucide-react";
-import { useAdminAuth } from "@/context/AdminAuthContext";
-import { exportToCsv, formatCurrency, formatDateTime } from "@/lib/format";
-import { analyticsService } from "@/services/analyticsService";
-import { inventoryService, VariantInventoryRow } from "@/services/inventoryService";
+import { useCart } from "@/context/CartContext";
+import { formatCurrency } from "@/lib/format";
 import {
-  DashboardMetrics,
-  DateRangeFilter,
-  DateRangePreset,
-  OrderStatus,
-} from "@/types/domain";
-import { Badge, Card, PageHeader, StatCard } from "@/components/ui/Primitives";
-import { OrderStatusBadge } from "@/components/ui/StatusBadge";
+  StorefrontHomeData,
+  storefrontService,
+} from "@/services/storefrontService";
+import { ProductCard } from "@/components/store/ProductCard";
 
-const PRESET_OPTIONS: Array<{ value: DateRangePreset; label: string }> = [
-  { value: "today", label: "Today" },
-  { value: "last_7_days", label: "Last 7 Days" },
-  { value: "last_30_days", label: "Last 30 Days" },
-  { value: "this_month", label: "This Month" },
-  { value: "custom", label: "Custom Range" },
-];
-
-const STATUS_DISPLAY_ORDER: OrderStatus[] = [
-  "New",
-  "Pending Confirmation",
-  "Confirmed",
-  "Processing",
-  "Dispatched",
-  "Delivered",
-  "Cancelled",
-  "Returned",
-];
-
-export default function DashboardPage() {
-  const { can, dataVersion, notify } = useAdminAuth();
-  const [dateFilter, setDateFilter] = useState<DateRangeFilter>({
-    preset: "last_30_days",
-  });
-  const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
-  const [lowStockVariants, setLowStockVariants] = useState<
-    VariantInventoryRow[]
-  >([]);
-  const [topRankMode, setTopRankMode] = useState<"units" | "revenue">("revenue");
+export default function StoreHomePage() {
+  const { setPromoCode, notifyStore } = useCart();
+  const [data, setData] = useState<StorefrontHomeData | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!can("dashboard:view")) return;
     let active = true;
-    Promise.all([
-      analyticsService.getDashboardMetrics(dateFilter),
-      inventoryService.listVariantInventory(),
-    ]).then(([m, variants]) => {
-      if (!active) return;
-      setMetrics(m);
-      setLowStockVariants(
-        variants.filter((v) => v.stockState !== "in_stock").slice(0, 6)
-      );
+    storefrontService.getHomeData().then((home) => {
+      if (active) setData(home);
     });
     return () => {
       active = false;
     };
-  }, [can, dateFilter, dataVersion]);
+  }, []);
 
-  const handleExportSalesCsv = () => {
-    if (!metrics) return;
-    exportToCsv(
-      `albarakah-sales-summary-${dateFilter.preset}.csv`,
-      ["Metric", "Value"],
-      [
-        ["Reporting Window", dateFilter.preset],
-        ["Gross Sales (PKR)", metrics.grossSales],
-        ["Discounts (PKR)", metrics.discountsTotal],
-        ["Refunds / Returns (PKR)", metrics.refundsTotal],
-        ["Net Sales (PKR)", metrics.netSales],
-        ["Delivery Fees Collected Separately (PKR)", metrics.deliveryFeesTotal],
-        ["Qualifying Orders", metrics.qualifyingOrderCount],
-        ["Average Order Value (PKR)", Math.round(metrics.averageOrderValue)],
-        ...STATUS_DISPLAY_ORDER.map((status) => [
-          `Orders - ${status}`,
-          metrics.orderCountsByStatus[status],
-        ]),
-      ]
-    );
-    notify("Sales summary exported to CSV.");
+  const handleApplyPromo = (code: string) => {
+    setPromoCode(code);
+    setCopiedCode(code);
+    notifyStore(`Promo code ${code} saved for your cart.`);
+    window.setTimeout(() => setCopiedCode(null), 2000);
   };
 
-  if (!metrics) {
+  if (!data) {
     return (
-      <div className="space-y-4">
-        <div className="h-12 w-72 animate-pulse rounded-xl bg-stone-200" />
+      <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
+        <div className="h-72 animate-pulse rounded-3xl bg-stone-200" />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[1, 2, 3, 4].map((n) => (
             <div
               key={n}
-              className="h-28 animate-pulse rounded-xl bg-stone-200"
+              className="h-72 animate-pulse rounded-2xl bg-stone-200"
             />
           ))}
         </div>
@@ -111,456 +57,255 @@ export default function DashboardPage() {
     );
   }
 
-  const maxTrendSales = Math.max(
-    1,
-    ...metrics.salesTrend.map((d) => d.netSales)
-  );
-  const topList =
-    topRankMode === "units"
-      ? metrics.topProductsByUnits
-      : metrics.topProductsByRevenue;
+  const heroBanner = data.storeContent.banners.find((b) => b.isActive) ?? {
+    id: "default-hero",
+    title: "Timeless Pakistani Weaves & Seasonal Pret",
+    subtitle:
+      "Breathable lawn, embroidered chikankari, and tailored menswear delivered across Pakistan.",
+    ctaLabel: "Shop Collection",
+    targetSlug: "",
+    isActive: true,
+  };
 
-  const pendingActionCount =
-    metrics.orderCountsByStatus["New"] +
-    metrics.orderCountsByStatus["Pending Confirmation"];
+  const secondaryBanners = data.storeContent.banners.filter(
+    (b) => b.isActive && b.id !== heroBanner.id
+  );
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Store Dashboard"
-        description="Business performance, order workload, stock indicators, and recent store activity."
-        actions={
-          can("reports:export") ? (
-            <button
-              type="button"
-              onClick={handleExportSalesCsv}
-              className="inline-flex items-center gap-2 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-800 shadow-2xs transition hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-emerald-700"
-            >
-              <Download className="h-4 w-4 text-emerald-700" />
-              Export Sales CSV
-            </button>
-          ) : null
-        }
-      />
-
-      {/* Date Range Filters (Section 4) */}
-      <Card className="p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div
-            className="flex flex-wrap items-center gap-1.5"
-            role="group"
-            aria-label="Dashboard reporting date range"
-          >
-            {PRESET_OPTIONS.map((opt) => {
-              const selected = dateFilter.preset === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() =>
-                    setDateFilter((prev) => ({
-                      ...prev,
-                      preset: opt.value,
-                    }))
-                  }
-                  aria-pressed={selected}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-emerald-700 ${
-                    selected
-                      ? "bg-emerald-800 text-white shadow-2xs"
-                      : "bg-stone-100 text-stone-700 hover:bg-stone-200"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {dateFilter.preset === "custom" ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1.5 text-xs text-stone-600">
-                <span>From</span>
-                <input
-                  type="date"
-                  value={dateFilter.startDate ?? ""}
-                  onChange={(e) =>
-                    setDateFilter((prev) => ({
-                      ...prev,
-                      startDate: e.target.value,
-                    }))
-                  }
-                  className="rounded-lg border border-stone-300 px-2 py-1 text-xs text-stone-800"
-                />
-              </label>
-              <label className="flex items-center gap-1.5 text-xs text-stone-600">
-                <span>To</span>
-                <input
-                  type="date"
-                  value={dateFilter.endDate ?? ""}
-                  onChange={(e) =>
-                    setDateFilter((prev) => ({
-                      ...prev,
-                      endDate: e.target.value,
-                    }))
-                  }
-                  className="rounded-lg border border-stone-300 px-2 py-1 text-xs text-stone-800"
-                />
-              </label>
-            </div>
-          ) : (
-            <p className="text-xs text-stone-500">
-              Cancelled &amp; unconfirmed WhatsApp clicks excluded from sales totals.
+    <div className="space-y-14 pb-8">
+      {/* Hero Banner */}
+      <section className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-950 via-emerald-900 to-stone-900 px-6 py-12 text-white shadow-lg sm:px-12 sm:py-16">
+          <div className="max-w-2xl space-y-5">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-medium tracking-wide text-amber-200 ring-1 ring-white/20">
+              <Sparkles className="h-3.5 w-3.5" />
+              Albarakah Textile Official Storefront
+            </span>
+            <h1 className="text-3xl font-bold tracking-tight sm:text-5xl">
+              {heroBanner.title}
+            </h1>
+            <p className="text-sm leading-relaxed text-emerald-100 sm:text-base">
+              {heroBanner.subtitle}
             </p>
-          )}
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <Link
+                href={
+                  heroBanner.targetSlug
+                    ? `/catalog?collection=${heroBanner.targetSlug}`
+                    : "/catalog"
+                }
+                className="inline-flex items-center gap-2 rounded-xl bg-amber-300 px-5 py-3 text-sm font-semibold text-emerald-950 transition hover:bg-amber-200"
+              >
+                {heroBanner.ctaLabel || "Browse Catalog"}
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+              <Link
+                href="/catalog"
+                className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-5 py-3 text-sm font-medium text-white transition hover:bg-white/20"
+              >
+                View All Products
+              </Link>
+            </div>
+          </div>
         </div>
-      </Card>
+      </section>
 
-      {/* Primary KPI Cards (Section 3.1 & 4.1) */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label="Net Sales"
-          value={formatCurrency(metrics.netSales)}
-          subtext={`Gross ${formatCurrency(metrics.grossSales)} · Discounts ${formatCurrency(metrics.discountsTotal)} · Delivery ${formatCurrency(metrics.deliveryFeesTotal)}`}
-          icon={<TrendingUp className="h-4 w-4 text-emerald-700" />}
-          tone="success"
-        />
-        <StatCard
-          label="Qualifying Orders"
-          value={metrics.qualifyingOrderCount}
-          subtext={`${pendingActionCount} awaiting confirmation · ${metrics.orderCountsByStatus.Dispatched} dispatched`}
-          icon={<PackageCheck className="h-4 w-4 text-indigo-600" />}
-        />
-        <StatCard
-          label="Average Order Value"
-          value={formatCurrency(metrics.averageOrderValue)}
-          subtext={
-            metrics.refundsTotal > 0
-              ? `Returns deducted: ${formatCurrency(metrics.refundsTotal)}`
-              : "Net item sales / qualifying orders"
-          }
-          icon={<Receipt className="h-4 w-4 text-stone-500" />}
-        />
-        <StatCard
-          label="Products & Stock"
-          value={`${metrics.publishedProductCount} / ${metrics.activeProductCount}`}
-          subtext={`${metrics.lowStockVariantCount} low-stock · ${metrics.outOfStockVariantCount} out-of-stock variants`}
-          icon={<Boxes className="h-4 w-4 text-amber-600" />}
-          tone={
-            metrics.outOfStockVariantCount + metrics.lowStockVariantCount > 0
-              ? "warning"
-              : "default"
-          }
-        />
-      </div>
-
-      {/* Order Status Breakdown + Sales Trend Chart */}
-      <div className="grid gap-6 lg:grid-cols-5">
-        <Card className="p-5 lg:col-span-3">
-          <div className="flex items-center justify-between gap-2">
+      {/* Value Props / WhatsApp Journey */}
+      <section className="mx-auto max-w-7xl px-4 sm:px-6">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div className="flex items-start gap-3 rounded-2xl border border-stone-200 bg-white p-4">
+            <MessageCircle className="mt-0.5 h-5 w-5 shrink-0 text-emerald-800" />
             <div>
-              <h2 className="text-base font-semibold text-stone-900">
-                Sales Trend
+              <h2 className="text-sm font-semibold text-stone-900">
+                Quick WhatsApp Ordering
               </h2>
-              <p className="text-xs text-stone-500">
-                Daily net item sales across the selected reporting window
+              <p className="mt-0.5 text-xs text-stone-600">
+                No forced account registration — send your cart directly to our
+                order desk on WhatsApp.
               </p>
             </div>
-            <Badge tone="emerald">
-              {metrics.qualifyingOrderCount} qualifying orders
-            </Badge>
           </div>
+          <div className="flex items-start gap-3 rounded-2xl border border-stone-200 bg-white p-4">
+            <Truck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-800" />
+            <div>
+              <h2 className="text-sm font-semibold text-stone-900">
+                Nationwide Delivery
+              </h2>
+              <p className="mt-0.5 text-xs text-stone-600">
+                Flat Rs 250 shipping, or free delivery on orders Rs 10,000 and
+                above.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-start gap-3 rounded-2xl border border-stone-200 bg-white p-4">
+            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-800" />
+            <div>
+              <h2 className="text-sm font-semibold text-stone-900">
+                7-Day Easy Exchange
+              </h2>
+              <p className="mt-0.5 text-xs text-stone-600">
+                Stock and final sizing confirmed with you prior to dispatch.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
 
-          <div
-            className="mt-5 flex h-52 items-end gap-1.5 overflow-x-auto pb-2"
-            role="img"
-            aria-label="Daily net sales bar chart"
+      {/* Categories & Collections */}
+      <section className="mx-auto max-w-7xl px-4 sm:px-6">
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <h2 className="text-xl font-bold tracking-tight text-stone-900 sm:text-2xl">
+              Shop by Category
+            </h2>
+            <p className="mt-1 text-xs text-stone-600 sm:text-sm">
+              Explore unstitched-inspired pret, menswear, trousers, and winter
+              shawls.
+            </p>
+          </div>
+          <Link
+            href="/catalog"
+            className="text-xs font-semibold text-emerald-900 hover:underline sm:text-sm"
           >
-            {metrics.salesTrend.map((point) => {
-              const heightPct =
-                point.netSales > 0
-                  ? Math.max(10, Math.round((point.netSales / maxTrendSales) * 100))
-                  : 4;
-              return (
-                <div
-                  key={point.isoDate}
-                  className="group flex min-w-[22px] flex-1 flex-col items-center justify-end gap-1.5"
-                >
-                  <div className="relative flex h-40 w-full items-end justify-center">
-                    <div
-                      title={`${point.dateLabel}: ${formatCurrency(point.netSales)} (${point.orders} orders)`}
-                      style={{ height: `${heightPct}%` }}
-                      className={`w-full max-w-[28px] rounded-t-md transition-all ${
-                        point.netSales > 0
-                          ? "bg-emerald-700 group-hover:bg-emerald-600"
-                          : "bg-stone-200"
-                      }`}
-                    />
-                  </div>
-                  <span className="text-[10px] text-stone-500">
-                    {point.dateLabel}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </Card>
+            All Categories →
+          </Link>
+        </div>
 
-        <Card className="p-5 lg:col-span-2">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-semibold text-stone-900">
-                Order Statuses
-              </h2>
-              <p className="text-xs text-stone-500">
-                Counts &amp; value in selected period
-              </p>
-            </div>
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {data.categories.map((cat) => (
             <Link
-              href="/orders"
-              className="inline-flex items-center gap-1 text-xs font-medium text-emerald-800 hover:underline"
+              key={cat.id}
+              href={`/catalog?category=${cat.id}`}
+              className="group flex flex-col justify-between rounded-2xl border border-stone-200 bg-white p-4 transition hover:border-emerald-700 hover:bg-emerald-50/30"
             >
-              View Orders <ArrowUpRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-
-          <div className="mt-4 divide-y divide-stone-100">
-            {STATUS_DISPLAY_ORDER.map((status) => (
-              <div
-                key={status}
-                className="flex items-center justify-between py-2 text-xs"
-              >
-                <div className="flex items-center gap-2">
-                  <OrderStatusBadge status={status} />
-                </div>
-                <div className="flex items-center gap-4 tabular-nums">
-                  <span className="font-semibold text-stone-900">
-                    {metrics.orderCountsByStatus[status]}
-                  </span>
-                  <span className="w-24 text-right text-stone-500">
-                    {formatCurrency(metrics.orderValueByStatus[status])}
-                  </span>
-                </div>
+              <div>
+                <h3 className="text-sm font-semibold text-stone-900 group-hover:text-emerald-900">
+                  {cat.name}
+                </h3>
+                <p className="mt-1 line-clamp-2 text-xs text-stone-500">
+                  {cat.description}
+                </p>
               </div>
-            ))}
-          </div>
-        </Card>
-      </div>
-
-      {/* Top Products + Category Breakdown */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-semibold text-stone-900">
-                Top Products
-              </h2>
-              <p className="text-xs text-stone-500">
-                Ranked across qualifying orders in range
-              </p>
-            </div>
-            <div className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5">
-              <button
-                type="button"
-                onClick={() => setTopRankMode("revenue")}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  topRankMode === "revenue"
-                    ? "bg-white text-stone-900 shadow-2xs"
-                    : "text-stone-600"
-                }`}
-              >
-                By Sales Value
-              </button>
-              <button
-                type="button"
-                onClick={() => setTopRankMode("units")}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  topRankMode === "units"
-                    ? "bg-white text-stone-900 shadow-2xs"
-                    : "text-stone-600"
-                }`}
-              >
-                By Units Sold
-              </button>
-            </div>
-          </div>
-
-          {topList.length === 0 ? (
-            <p className="mt-6 text-center text-sm text-stone-500">
-              No qualifying product sales in the selected date window.
-            </p>
-          ) : (
-            <div className="mt-4 space-y-3">
-              {topList.map((item, idx) => (
-                <div
-                  key={item.productId}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-stone-100 bg-stone-50/70 px-3 py-2.5"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-semibold text-emerald-800">
-                      {idx + 1}
-                    </span>
-                    <span className="truncate text-sm font-medium text-stone-900">
-                      {item.name}
-                    </span>
-                  </div>
-                  <div className="shrink-0 text-right tabular-nums">
-                    <div className="text-sm font-semibold text-stone-900">
-                      {formatCurrency(item.revenue)}
-                    </div>
-                    <div className="text-[11px] text-stone-500">
-                      {item.unitsSold} units sold
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-
-        <Card className="p-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-semibold text-stone-900">
-                Sales by Category
-              </h2>
-              <p className="text-xs text-stone-500">
-                Category performance from captured variant line items
-              </p>
-            </div>
-          </div>
-
-          {metrics.categoryBreakdown.length === 0 ? (
-            <p className="mt-6 text-center text-sm text-stone-500">
-              No category sales recorded in this date range.
-            </p>
-          ) : (
-            <div className="mt-4 space-y-3">
-              {metrics.categoryBreakdown.map((cat) => {
-                const maxCatRev = Math.max(
-                  1,
-                  metrics.categoryBreakdown[0]?.revenue ?? 1
-                );
-                const pct = Math.round((cat.revenue / maxCatRev) * 100);
-                return (
-                  <div key={cat.categoryName} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-stone-800">
-                        {cat.categoryName}
-                      </span>
-                      <span className="tabular-nums text-stone-600">
-                        {formatCurrency(cat.revenue)} ({cat.units} units)
-                      </span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-stone-100">
-                      <div
-                        className="h-full rounded-full bg-emerald-700"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </Card>
-      </div>
-
-      {/* Low-Stock Alerts & Recent Activity */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="p-5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-amber-600" />
-              <h2 className="text-base font-semibold text-stone-900">
-                Stock Alerts
-              </h2>
-            </div>
-            <Link
-              href="/inventory"
-              className="inline-flex items-center gap-1 text-xs font-medium text-emerald-800 hover:underline"
-            >
-              Manage Stock <ArrowUpRight className="h-3.5 w-3.5" />
+              <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-emerald-800">
+                Browse <ArrowRight className="h-3.5 w-3.5" />
+              </span>
             </Link>
+          ))}
+        </div>
+      </section>
+
+      {/* Featured Products */}
+      <section className="mx-auto max-w-7xl px-4 sm:px-6">
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <h2 className="text-xl font-bold tracking-tight text-stone-900 sm:text-2xl">
+              Featured &amp; Best Sellers
+            </h2>
+            <p className="mt-1 text-xs text-stone-600 sm:text-sm">
+              Signature Albarakah pieces loved by repeat customers.
+            </p>
           </div>
+          <Link
+            href="/catalog"
+            className="text-xs font-semibold text-emerald-900 hover:underline sm:text-sm"
+          >
+            Shop All →
+          </Link>
+        </div>
 
-          <div className="mt-4 divide-y divide-stone-100">
-            {lowStockVariants.length === 0 ? (
-              <p className="py-4 text-center text-xs text-stone-500">
-                All variants are currently above low-stock thresholds.
-              </p>
-            ) : (
-              lowStockVariants.map((variant) => (
-                <div
-                  key={variant.id}
-                  className="flex items-center justify-between gap-3 py-2.5"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium text-stone-900">
-                      {variant.productName}
-                    </div>
-                    <div className="text-xs text-stone-500">
-                      <span className="font-mono">{variant.sku}</span> ·{" "}
-                      {variant.size} / {variant.color}
-                    </div>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <Badge
-                      tone={
-                        variant.stockState === "out_of_stock" ? "rose" : "amber"
-                      }
-                    >
-                      {variant.availableQuantity === 0
-                        ? "Out of Stock"
-                        : `${variant.availableQuantity} left`}
-                    </Badge>
-                    <div className="mt-0.5 text-[11px] text-stone-400">
-                      Threshold: {variant.lowStockThreshold}
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </Card>
+        <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {data.featuredProducts.slice(0, 4).map((product) => (
+            <ProductCard key={product.id} product={product} />
+          ))}
+        </div>
+      </section>
 
-        <Card className="p-5">
-          <h2 className="text-base font-semibold text-stone-900">
-            Recent Activity
-          </h2>
-          <p className="text-xs text-stone-500">
-            Latest orders, stock changes, and staff actions
-          </p>
-
-          <div className="mt-4 divide-y divide-stone-100">
-            {metrics.recentActivity.map((event) => (
-              <div
-                key={event.id}
-                className="flex items-start justify-between gap-3 py-2.5"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Badge
-                      tone={event.kind === "order" ? "indigo" : "amber"}
-                    >
-                      {event.kind === "order" ? "Order" : "Stock"}
-                    </Badge>
-                    <span className="truncate text-xs font-semibold text-stone-900">
-                      {event.title}
-                    </span>
-                  </div>
-                  <p className="mt-1 truncate text-xs text-stone-600">
-                    {event.detail}
-                  </p>
-                </div>
-                <div className="shrink-0 text-right text-[11px] text-stone-500">
-                  <div>{event.actorName}</div>
-                  <div>{formatDateTime(event.timestamp)}</div>
-                </div>
+      {/* Promotional Banners & Discount Codes */}
+      {data.activePromotions.length > 0 || secondaryBanners.length > 0 ? (
+        <section className="mx-auto max-w-7xl px-4 sm:px-6">
+          <div className="rounded-3xl border border-amber-200 bg-amber-50/70 p-6 sm:p-8">
+            <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+              <div className="max-w-xl">
+                <span className="text-xs font-semibold uppercase tracking-wider text-amber-800">
+                  Seasonal Offers
+                </span>
+                <h2 className="mt-1 text-xl font-bold text-stone-900 sm:text-2xl">
+                  {secondaryBanners[0]?.title ??
+                    "Exclusive Savings on Your Next Order"}
+                </h2>
+                <p className="mt-1 text-xs text-stone-700 sm:text-sm">
+                  {secondaryBanners[0]?.subtitle ??
+                    "Apply a code below to save automatically in your shopping cart."}
+                </p>
               </div>
-            ))}
+
+              <div className="flex flex-wrap gap-3">
+                {data.activePromotions.map((promo) => (
+                  <div
+                    key={promo.id}
+                    className="flex items-center justify-between gap-4 rounded-2xl border border-amber-300 bg-white px-4 py-3 shadow-2xs"
+                  >
+                    <div>
+                      <div className="font-mono text-sm font-bold text-emerald-900">
+                        {promo.code}
+                      </div>
+                      <div className="text-[11px] text-stone-600">
+                        {promo.discountType === "percentage"
+                          ? `${promo.discountValue}% off`
+                          : `${formatCurrency(promo.discountValue)} off`}
+                        {promo.minOrderAmount
+                          ? ` · Min ${formatCurrency(promo.minOrderAmount)}`
+                          : ""}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyPromo(promo.code)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                    >
+                      {copiedCode === promo.code ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" /> Saved
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" /> Apply
+                        </>
+                      )}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
-        </Card>
-      </div>
+        </section>
+      ) : null}
+
+      {/* New Arrivals */}
+      <section className="mx-auto max-w-7xl px-4 sm:px-6">
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <h2 className="text-xl font-bold tracking-tight text-stone-900 sm:text-2xl">
+              New Arrivals
+            </h2>
+            <p className="mt-1 text-xs text-stone-600 sm:text-sm">
+              Freshly added seasonal styles with live variant availability.
+            </p>
+          </div>
+          <Link
+            href="/catalog?collection=col-new-arrivals"
+            className="text-xs font-semibold text-emerald-900 hover:underline sm:text-sm"
+          >
+            View New Arrivals →
+          </Link>
+        </div>
+
+        <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {data.newArrivals.slice(0, 4).map((product) => (
+            <ProductCard key={product.id} product={product} />
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

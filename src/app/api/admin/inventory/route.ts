@@ -1,42 +1,17 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/server/auth";
-import { getDb } from "@/server/db";
-import {
-  mapCategoryRow,
-  mapMovementRow,
-  mapProductRow,
-  mapVariantRow,
-} from "@/server/queries";
+import { readDbSnapshot } from "@/server/db";
 
 export async function GET() {
   const auth = await requireAdmin("inventory:view");
   if (!auth.ok) return auth.response;
 
-  const db = getDb();
-  const products = (
-    db.prepare("SELECT * FROM products").all() as Array<Record<string, unknown>>
-  ).map(mapProductRow);
-  const categories = (
-    db
-      .prepare("SELECT * FROM categories")
-      .all() as Array<Record<string, unknown>>
-  ).map(mapCategoryRow);
-  const variants = (
-    db
-      .prepare("SELECT * FROM product_variants")
-      .all() as Array<Record<string, unknown>>
-  ).map(mapVariantRow);
-  const movements = (
-    db
-      .prepare("SELECT * FROM inventory_movements ORDER BY timestamp DESC")
-      .all() as Array<Record<string, unknown>>
-  ).map(mapMovementRow);
+  const db = await readDbSnapshot();
+  const prodMap = new Map(db.products.map((p) => [p.id, p]));
+  const catMap = new Map(db.categories.map((c) => [c.id, c.name]));
+  const varMap = new Map(db.variants.map((v) => [v.id, v]));
 
-  const prodMap = new Map(products.map((p) => [p.id, p]));
-  const catMap = new Map(categories.map((c) => [c.id, c.name]));
-  const varMap = new Map(variants.map((v) => [v.id, v]));
-
-  const variantInventory = variants
+  const variants = db.variants
     .map((variant) => {
       const product = prodMap.get(variant.productId);
       const stockState =
@@ -58,19 +33,18 @@ export async function GET() {
     })
     .sort((a, b) => a.availableQuantity - b.availableQuantity);
 
-  const movementHistory = movements.map((mov) => {
-    const variant = varMap.get(mov.variantId);
-    const product = variant ? prodMap.get(variant.productId) : undefined;
-    return {
-      ...mov,
-      variantSku: variant?.sku ?? "Deleted SKU",
-      variantLabel: variant ? `${variant.size} / ${variant.color}` : "—",
-      productName: product?.name ?? "Unknown Product",
-    };
-  });
+  const movements = [...db.inventoryMovements]
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+    .map((mov) => {
+      const variant = varMap.get(mov.variantId);
+      const product = variant ? prodMap.get(variant.productId) : undefined;
+      return {
+        ...mov,
+        variantSku: variant?.sku ?? "Deleted SKU",
+        variantLabel: variant ? `${variant.size} / ${variant.color}` : "—",
+        productName: product?.name ?? "Unknown Product",
+      };
+    });
 
-  return NextResponse.json({
-    variants: variantInventory,
-    movements: movementHistory,
-  });
+  return NextResponse.json({ variants, movements });
 }

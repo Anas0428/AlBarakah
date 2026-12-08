@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { formatCurrency } from "@/lib/format";
-import { getDb } from "@/server/db";
-import { mapPromotionRow } from "@/server/queries";
+import { readDbSnapshot } from "@/server/db";
 
 export async function POST(req: NextRequest) {
   let body: { code?: string; subtotal?: number };
@@ -23,12 +22,10 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const db = getDb();
-  const row = db
-    .prepare("SELECT * FROM promotions WHERE upper(code) = ?")
-    .get(code) as Record<string, unknown> | undefined;
+  const db = await readDbSnapshot();
+  const promo = db.promotions.find((p) => p.code.toUpperCase() === code);
 
-  if (!row) {
+  if (!promo) {
     return NextResponse.json({
       valid: false,
       code,
@@ -37,9 +34,7 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const promo = mapPromotionRow(row);
   const today = new Date().toISOString().slice(0, 10);
-
   if (!promo.isActive) {
     return NextResponse.json({
       valid: false,

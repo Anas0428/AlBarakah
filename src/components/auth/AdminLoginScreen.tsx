@@ -3,40 +3,48 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Lock, ShieldCheck, Store } from "lucide-react";
-import { DEMO_STAFF_ACCOUNTS, useAdminAuth } from "@/context/AdminAuthContext";
-import { ROLE_DEFINITIONS } from "@/lib/permissions";
+import { Lock, Store } from "lucide-react";
+import { useAdminAuth } from "@/context/AdminAuthContext";
 
-export function AdminLoginScreen() {
+export function AdminLoginScreen({
+  portal = "admin",
+}: {
+  portal?: "admin" | "manager";
+}) {
   const router = useRouter();
-  const { login } = useAdminAuth();
-  const [email, setEmail] = useState("hamza@albarakahtextile.com");
-  const [password, setPassword] = useState("Albarakah@2026");
+  const { login, logout } = useAdminAuth();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const isManagerPortal = portal === "manager";
+  const heading = isManagerPortal
+    ? "Albarakah Manager Portal"
+    : "Albarakah Admin Portal";
+  const subtitle = isManagerPortal
+    ? "Sign in with your Store Manager credentials to manage store operations."
+    : "Sign in with your authorized staff credentials to continue.";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setSubmitting(true);
     try {
-      await login(email, password);
-      router.replace("/");
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign-in failed.");
-      setSubmitting(false);
-    }
-  };
-
-  const handleQuickLogin = async (demoEmail: string, demoPassword: string) => {
-    setEmail(demoEmail);
-    setPassword(demoPassword);
-    setError("");
-    setSubmitting(true);
-    try {
-      await login(demoEmail, demoPassword);
-      router.replace("/");
+      const user = await login(email, password);
+      if (
+        isManagerPortal &&
+        user.role !== "STORE_MANAGER" &&
+        user.role !== "OWNER_SUPER_ADMIN"
+      ) {
+        await logout();
+        setError(
+          "Manager Portal access requires Store Manager or Owner credentials."
+        );
+        setSubmitting(false);
+        return;
+      }
+      router.replace(isManagerPortal ? "/manager" : "/admin");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sign-in failed.");
@@ -52,11 +60,9 @@ export function AdminLoginScreen() {
             AB
           </div>
           <h1 className="mt-4 text-2xl font-bold tracking-tight text-stone-900">
-            Albarakah Admin Portal
+            {heading}
           </h1>
-          <p className="mt-1 text-sm text-stone-600">
-            Sign in with your staff account to access store operations.
-          </p>
+          <p className="mt-1 text-sm text-stone-600">{subtitle}</p>
         </div>
 
         <form
@@ -65,7 +71,7 @@ export function AdminLoginScreen() {
         >
           <div className="flex items-center gap-2 border-b border-stone-100 pb-3 text-xs font-semibold uppercase tracking-wider text-stone-500">
             <Lock className="h-3.5 w-3.5 text-emerald-700" />
-            Server-Authenticated Session
+            Protected Portal Sign In
           </div>
 
           {error ? (
@@ -82,7 +88,7 @@ export function AdminLoginScreen() {
               htmlFor="login-email"
               className="block text-xs font-medium text-stone-700"
             >
-              Staff Email
+              Email Address
             </label>
             <input
               id="login-email"
@@ -91,6 +97,7 @@ export function AdminLoginScreen() {
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@albarakahtextile.com"
               className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-sm focus:border-emerald-700 focus:outline-hidden"
             />
           </div>
@@ -109,6 +116,7 @@ export function AdminLoginScreen() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter your password"
               className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-sm focus:border-emerald-700 focus:outline-hidden"
             />
           </div>
@@ -122,44 +130,20 @@ export function AdminLoginScreen() {
           </button>
         </form>
 
-        {/* Quick Demo Accounts */}
-        <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-xs">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-stone-500">
-            <ShieldCheck className="h-4 w-4 text-emerald-700" />
-            Seeded Staff Accounts (Password: Albarakah@2026)
-          </div>
-          <div className="mt-3 grid gap-2">
-            {DEMO_STAFF_ACCOUNTS.map((acct) => (
-              <button
-                key={acct.role}
-                type="button"
-                disabled={submitting}
-                onClick={() => handleQuickLogin(acct.email, acct.password)}
-                className="flex items-center justify-between rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-left text-xs transition hover:border-emerald-700 hover:bg-emerald-50/40"
-              >
-                <div>
-                  <div className="font-semibold text-stone-900">
-                    {acct.name}
-                  </div>
-                  <div className="font-mono text-[11px] text-stone-500">
-                    {acct.email}
-                  </div>
-                </div>
-                <span className="rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-emerald-800 ring-1 ring-stone-200">
-                  {ROLE_DEFINITIONS[acct.role].shortLabel}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="text-center">
+        <div className="flex items-center justify-center gap-4 text-xs">
           <Link
-            href="/store"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-800 hover:underline"
+            href="/"
+            className="inline-flex items-center gap-1.5 font-medium text-emerald-800 hover:underline"
           >
             <Store className="h-3.5 w-3.5" />
-            Go to Customer Storefront
+            Customer Storefront
+          </Link>
+          <span className="text-stone-300">|</span>
+          <Link
+            href={isManagerPortal ? "/admin/login" : "/manager/login"}
+            className="font-medium text-stone-600 hover:text-stone-900 hover:underline"
+          >
+            {isManagerPortal ? "Admin Sign In" : "Manager Sign In"}
           </Link>
         </div>
       </div>

@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { SaveCategoryInput } from "@/services/catalogService";
 import { requireAdmin } from "@/server/auth";
-import { generateServerId, getDb } from "@/server/db";
-import { mapCategoryRow } from "@/server/queries";
+import { generateServerId, mutateDb, readDbSnapshot } from "@/server/db";
+import { Category } from "@/types/domain";
 
 export async function GET() {
   const auth = await requireAdmin("catalog:view");
   if (!auth.ok) return auth.response;
 
-  const db = getDb();
-  const rows = db
-    .prepare("SELECT * FROM categories ORDER BY display_order ASC")
-    .all() as Array<Record<string, unknown>>;
-  return NextResponse.json({ categories: rows.map(mapCategoryRow) });
+  const db = await readDbSnapshot();
+  const categories = [...db.categories].sort(
+    (a, b) => a.displayOrder - b.displayOrder
+  );
+  return NextResponse.json({ categories });
 }
 
 export async function POST(req: NextRequest) {
@@ -41,56 +41,35 @@ export async function POST(req: NextRequest) {
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/(^-|-$)/g, "");
 
-  const db = getDb();
-
   try {
-    if (input.id) {
-      const exists = db
-        .prepare("SELECT id FROM categories WHERE id = ?")
-        .get(input.id);
-      if (!exists) {
-        return NextResponse.json(
-          { error: "Category not found." },
-          { status: 404 }
-        );
+    const category = await mutateDb((db) => {
+      if (input.id) {
+        const idx = db.categories.findIndex((c) => c.id === input.id);
+        if (idx === -1) throw new Error("Category not found.");
+        db.categories[idx] = {
+          ...db.categories[idx],
+          name: input.name.trim(),
+          slug,
+          description: (input.description ?? "").trim(),
+          displayOrder: Number(input.displayOrder) || 1,
+          kind: input.kind,
+        };
+        return db.categories[idx];
       }
 
-      db.prepare(
-        `UPDATE categories
-         SET name = ?, slug = ?, description = ?, display_order = ?, kind = ?
-         WHERE id = ?`
-      ).run(
-        input.name.trim(),
+      const created: Category = {
+        id: generateServerId(input.kind === "collection" ? "col" : "cat"),
+        name: input.name.trim(),
         slug,
-        (input.description ?? "").trim(),
-        Number(input.displayOrder) || 1,
-        input.kind,
-        input.id
-      );
+        description: (input.description ?? "").trim(),
+        displayOrder: Number(input.displayOrder) || 1,
+        kind: input.kind,
+      };
+      db.categories.push(created);
+      return created;
+    });
 
-      const row = db
-        .prepare("SELECT * FROM categories WHERE id = ?")
-        .get(input.id) as Record<string, unknown>;
-      return NextResponse.json({ category: mapCategoryRow(row) });
-    }
-
-    const newId = generateServerId(input.kind === "collection" ? "col" : "cat");
-    db.prepare(
-      `INSERT INTO categories (id, name, slug, description, display_order, kind)
-       VALUES (?, ?, ?, ?, ?, ?)`
-    ).run(
-      newId,
-      input.name.trim(),
-      slug,
-      (input.description ?? "").trim(),
-      Number(input.displayOrder) || 1,
-      input.kind
-    );
-
-    const row = db
-      .prepare("SELECT * FROM categories WHERE id = ?")
-      .get(newId) as Record<string, unknown>;
-    return NextResponse.json({ category: mapCategoryRow(row) }, { status: 201 });
+    return NextResponse.json({ category }, { status: input.id ? 200 : 201 });
   } catch (err) {
     return NextResponse.json(
       {

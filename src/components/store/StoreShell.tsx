@@ -18,9 +18,9 @@ import { storefrontService } from "@/services/storefrontService";
 import { StoreContent } from "@/types/domain";
 
 const STORE_NAV_LINKS = [
-  { href: "/store", label: "Home" },
-  { href: "/store/catalog", label: "Shop All" },
-  { href: "/store/policies", label: "Shipping & Policies" },
+  { href: "/", label: "Home" },
+  { href: "/catalog", label: "Shop All" },
+  { href: "/policies", label: "Shipping & Policies" },
 ];
 
 export function StoreShell({ children }: { children: React.ReactNode }) {
@@ -81,7 +81,7 @@ export function StoreShell({ children }: { children: React.ReactNode }) {
             </button>
 
             <Link
-              href="/store"
+              href="/"
               className="flex items-center gap-2.5 focus-visible:outline-2 focus-visible:outline-emerald-800"
             >
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-900 text-xs font-bold tracking-widest text-amber-100">
@@ -104,8 +104,8 @@ export function StoreShell({ children }: { children: React.ReactNode }) {
           >
             {STORE_NAV_LINKS.map((link) => {
               const active =
-                link.href === "/store"
-                  ? pathname === "/store"
+                link.href === "/"
+                  ? pathname === "/"
                   : pathname.startsWith(link.href);
               return (
                 <Link
@@ -126,15 +126,7 @@ export function StoreShell({ children }: { children: React.ReactNode }) {
 
           <div className="flex items-center gap-2.5">
             <Link
-              href="/"
-              className="hidden items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs font-medium text-stone-700 transition hover:bg-stone-100 sm:inline-flex"
-            >
-              <Shield className="h-3.5 w-3.5 text-emerald-800" />
-              Admin Portal
-            </Link>
-
-            <Link
-              href="/store/cart"
+              href="/cart"
               aria-label={`Shopping cart with ${totalItemCount} item(s)`}
               className="inline-flex items-center gap-2 rounded-xl bg-emerald-900 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-emerald-700"
             >
@@ -187,7 +179,7 @@ export function StoreShell({ children }: { children: React.ReactNode }) {
                   </Link>
                 ))}
                 <Link
-                  href="/store/cart"
+                  href="/cart"
                   onClick={() => setMobileOpen(false)}
                   className="block rounded-xl px-3 py-2.5 text-sm font-medium text-stone-800 hover:bg-stone-100"
                 >
@@ -196,14 +188,24 @@ export function StoreShell({ children }: { children: React.ReactNode }) {
               </nav>
             </div>
 
-            <Link
-              href="/"
-              onClick={() => setMobileOpen(false)}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-medium text-stone-700"
-            >
-              <Shield className="h-3.5 w-3.5 text-emerald-800" />
-              Switch to Admin Portal
-            </Link>
+            <div className="space-y-2">
+              <Link
+                href="/manager"
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center justify-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-medium text-stone-700"
+              >
+                <Shield className="h-3.5 w-3.5 text-emerald-800" />
+                Manager Portal
+              </Link>
+              <Link
+                href="/admin"
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center justify-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-medium text-stone-700"
+              >
+                <Shield className="h-3.5 w-3.5 text-emerald-800" />
+                Admin Portal
+              </Link>
+            </div>
           </div>
         </div>
       ) : null}
@@ -232,13 +234,13 @@ export function StoreShell({ children }: { children: React.ReactNode }) {
             </div>
             <ul className="mt-3 space-y-2 text-xs text-stone-700">
               <li>
-                <Link href="/store/catalog" className="hover:text-emerald-800">
+                <Link href="/catalog" className="hover:text-emerald-800">
                   All Collections
                 </Link>
               </li>
               <li>
                 <Link
-                  href="/store/catalog?collection=col-new-arrivals"
+                  href="/catalog?collection=col-new-arrivals"
                   className="hover:text-emerald-800"
                 >
                   New Arrivals
@@ -246,14 +248,14 @@ export function StoreShell({ children }: { children: React.ReactNode }) {
               </li>
               <li>
                 <Link
-                  href="/store/catalog?collection=col-seasonal"
+                  href="/catalog?collection=col-seasonal"
                   className="hover:text-emerald-800"
                 >
                   Winter Heritage &apos;26
                 </Link>
               </li>
               <li>
-                <Link href="/store/cart" className="hover:text-emerald-800">
+                <Link href="/cart" className="hover:text-emerald-800">
                   Shopping Cart
                 </Link>
               </li>
@@ -266,13 +268,13 @@ export function StoreShell({ children }: { children: React.ReactNode }) {
             </div>
             <ul className="mt-3 space-y-2 text-xs text-stone-700">
               <li>
-                <Link href="/store/policies" className="hover:text-emerald-800">
+                <Link href="/policies" className="hover:text-emerald-800">
                   Shipping &amp; Delivery Policy
                 </Link>
               </li>
               <li>
                 <Link
-                  href="/store/policies#returns"
+                  href="/policies#returns"
                   className="hover:text-emerald-800"
                 >
                   Exchange &amp; Return Policy
@@ -280,7 +282,7 @@ export function StoreShell({ children }: { children: React.ReactNode }) {
               </li>
               <li>
                 <Link
-                  href="/store/policies#privacy"
+                  href="/policies#privacy"
                   className="hover:text-emerald-800"
                 >
                   Privacy &amp; Order Confirmation
@@ -288,7 +290,7 @@ export function StoreShell({ children }: { children: React.ReactNode }) {
               </li>
               <li>
                 <Link
-                  href="/store/policies#faq"
+                  href="/policies#faq"
                   className="hover:text-emerald-800"
                 >
                   Frequently Asked Questions
@@ -320,8 +322,15 @@ export function StoreShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
         <div className="border-t border-stone-100 bg-stone-50 px-4 py-4 text-center text-[11px] text-stone-500">
-          © 2026 Albarakah Textile. Customer Storefront — WhatsApp Checkout
-          Edition.
+          <span>© 2026 Albarakah Textile. Customer Storefront — WhatsApp Checkout Edition.</span>
+          <span className="mx-2 text-stone-300">·</span>
+          <Link href="/admin" className="hover:text-emerald-800">
+            Admin
+          </Link>
+          <span className="mx-1.5 text-stone-300">·</span>
+          <Link href="/manager" className="hover:text-emerald-800">
+            Manager
+          </Link>
         </div>
       </footer>
 

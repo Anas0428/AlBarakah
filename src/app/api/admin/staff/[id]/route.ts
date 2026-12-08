@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ROLE_DEFINITIONS } from "@/lib/permissions";
 import { requireAdmin } from "@/server/auth";
-import { getDb } from "@/server/db";
-import { mapAdminUserRow } from "@/server/queries";
+import { mutateDb } from "@/server/db";
+import { sanitizeAdminUser } from "@/server/queries";
 import { AdminAccountStatus, AdminRole } from "@/types/domain";
 
 export async function PATCH(
@@ -19,28 +20,24 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
 
-  const db = getDb();
-  const row = db
-    .prepare("SELECT id, name, email, role, status, last_active_at FROM admin_users WHERE id = ?")
-    .get(id) as Record<string, unknown> | undefined;
-  if (!row) {
+  try {
+    const user = await mutateDb((db) => {
+      const idx = db.adminUsers.findIndex((u) => u.id === id);
+      if (idx === -1) throw new Error("Admin user not found.");
+      const nextRole = body.role ?? db.adminUsers[idx].role;
+      db.adminUsers[idx] = {
+        ...db.adminUsers[idx],
+        role: nextRole,
+        permissions: ROLE_DEFINITIONS[nextRole].permissions,
+        status: body.status ?? db.adminUsers[idx].status,
+      };
+      return sanitizeAdminUser(db.adminUsers[idx]);
+    });
+    return NextResponse.json({ user });
+  } catch (err) {
     return NextResponse.json(
-      { error: "Admin user not found." },
+      { error: err instanceof Error ? err.message : "Admin user not found." },
       { status: 404 }
     );
   }
-
-  const nextRole = body.role ?? (row.role as AdminRole);
-  const nextStatus = body.status ?? (row.status as AdminAccountStatus);
-
-  db.prepare("UPDATE admin_users SET role = ?, status = ? WHERE id = ?").run(
-    nextRole,
-    nextStatus,
-    id
-  );
-
-  const updated = db
-    .prepare("SELECT id, name, email, role, status, last_active_at FROM admin_users WHERE id = ?")
-    .get(id) as Record<string, unknown>;
-  return NextResponse.json({ user: mapAdminUserRow(updated) });
 }

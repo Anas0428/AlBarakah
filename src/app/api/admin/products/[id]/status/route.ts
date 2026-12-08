@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/server/auth";
-import { getDb } from "@/server/db";
-import { mapProductRow } from "@/server/queries";
+import { mutateDb } from "@/server/db";
 import { ProductStatus } from "@/types/domain";
 
 export async function PATCH(
@@ -23,21 +22,23 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid product status." }, { status: 400 });
   }
 
-  const db = getDb();
-  const exists = db.prepare("SELECT id FROM products WHERE id = ?").get(id);
-  if (!exists) {
-    return NextResponse.json({ error: "Product not found." }, { status: 404 });
+  try {
+    const product = await mutateDb((db) => {
+      const idx = db.products.findIndex((p) => p.id === id);
+      if (idx === -1) throw new Error("Product not found.");
+      db.products[idx] = {
+        ...db.products[idx],
+        status: body.status!,
+        visibility: body.status === "published" ? "visible" : "hidden",
+        updatedAt: new Date().toISOString(),
+      };
+      return db.products[idx];
+    });
+    return NextResponse.json({ product });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Product not found." },
+      { status: 404 }
+    );
   }
-
-  const visibility = body.status === "published" ? "visible" : "hidden";
-  const now = new Date().toISOString();
-
-  db.prepare(
-    "UPDATE products SET status = ?, visibility = ?, updated_at = ? WHERE id = ?"
-  ).run(body.status, visibility, now, id);
-
-  const row = db
-    .prepare("SELECT * FROM products WHERE id = ?")
-    .get(id) as Record<string, unknown>;
-  return NextResponse.json({ product: mapProductRow(row) });
 }

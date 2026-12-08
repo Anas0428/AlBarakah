@@ -5,13 +5,7 @@ import {
   formatWaMeLink,
   getEffectiveUnitPrice,
 } from "@/lib/storefrontHelpers";
-import { generateServerId, getDb } from "@/server/db";
-import {
-  getStoreContentFromDb,
-  mapProductRow,
-  mapPromotionRow,
-  mapVariantRow,
-} from "@/server/queries";
+import { generateServerId, mutateDb } from "@/server/db";
 import { checkRateLimit, getClientIp } from "@/server/rateLimit";
 import { Customer, Order, OrderItem } from "@/types/domain";
 
@@ -66,43 +60,31 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Your cart is empty." }, { status: 400 });
   }
 
-  const db = getDb();
   const now = new Date().toISOString();
 
   try {
-    const receipt = db.transaction(() => {
+    const receipt = await mutateDb((db) => {
       const orderId = generateServerId("ord");
-      const orderCount = (
-        db.prepare("SELECT COUNT(*) as c FROM orders").get() as { c: number }
-      ).c;
-      const orderNumber = `ALB-2026-${1009 + orderCount}`;
+      const orderNumber = `ALB-2026-${1009 + db.orders.length}`;
 
       const orderItems: OrderItem[] = [];
       let subtotal = 0;
 
       for (const reqItem of reqItems) {
-        const prodRow = db
-          .prepare(
-            "SELECT * FROM products WHERE id = ? AND status = 'published' AND visibility = 'visible'"
-          )
-          .get(reqItem.productId) as Record<string, unknown> | undefined;
+        const product = db.products.find(
+          (p) =>
+            p.id === reqItem.productId &&
+            p.status === "published" &&
+            p.visibility === "visible"
+        );
+        const variant = db.variants.find(
+          (v) => v.id === reqItem.variantId && v.productId === reqItem.productId
+        );
 
-        const varRow = db
-          .prepare(
-            "SELECT * FROM product_variants WHERE id = ? AND product_id = ?"
-          )
-          .get(reqItem.variantId, reqItem.productId) as
-          | Record<string, unknown>
-          | undefined;
-
-        if (!prodRow || !varRow) {
+        if (!product || !variant) {
           throw new Error("One of the selected items is no longer available.");
         }
-
-        const product = mapProductRow(prodRow);
-        const variant = mapVariantRow(varRow);
         const qty = Math.floor(Number(reqItem.quantity));
-
         if (variant.availableQuantity <= 0) {
           throw new Error(
             `${product.name} (${variant.size} / ${variant.color}) is out of stock.`
@@ -134,12 +116,11 @@ export async function POST(req: NextRequest) {
       let appliedCode: string | undefined;
       if (body.promotionCode?.trim()) {
         const code = body.promotionCode.trim().toUpperCase();
-        const promoRow = db
-          .prepare("SELECT * FROM promotions WHERE upper(code) = ?")
-          .get(code) as Record<string, unknown> | undefined;
-
-        if (promoRow) {
-          const promo = mapPromotionRow(promoRow);
+        const promoIdx = db.promotions.findIndex(
+          (p) => p.code.toUpperCase() === code
+        );
+        if (promoIdx !== -1) {
+          const promo = db.promotions[promoIdx];
           const today = now.slice(0, 10);
           const eligible =
             promo.isActive &&
@@ -155,9 +136,10 @@ export async function POST(req: NextRequest) {
                 : promo.discountValue;
             discountAmount = Math.min(subtotal, rawDiscount);
             appliedCode = promo.code;
-            db.prepare(
-              "UPDATE promotions SET usage_count = usage_count + 1 WHERE id = ?"
-            ).run(promo.id);
+            db.promotions[promoIdx] = {
+              ...promo,
+              usageCount: promo.usageCount + 1,
+            };
           }
         }
       }
@@ -165,30 +147,21 @@ export async function POST(req: NextRequest) {
       const deliveryFee = calculateDeliveryFee(subtotal - discountAmount);
       const totalAmount = Math.max(0, subtotal - discountAmount + deliveryFee);
 
-      // Match existing customer by normalized phone or create new
       const normalizedPhone = phone.replace(/\s+/g, "");
-      const existingCustomers = db
-        .prepare("SELECT * FROM customers")
-        .all() as Array<Record<string, unknown>>;
-      const matched = existingCustomers.find(
-        (c) => String(c.phone).replace(/\s+/g, "") === normalizedPhone
+      const custIdx = db.customers.findIndex(
+        (c) => c.phone.replace(/\s+/g, "") === normalizedPhone
       );
 
       let customer: Customer;
-      if (matched) {
+      if (custIdx !== -1) {
         customer = {
-          id: String(matched.id),
+          ...db.customers[custIdx],
           name: customerName,
           phone,
-          email: matched.email ? String(matched.email) : undefined,
           deliveryAddress,
           city,
-          notes: String(matched.notes ?? ""),
-          createdAt: String(matched.created_at),
         };
-        db.prepare(
-          "UPDATE customers SET name = ?, delivery_address = ?, city = ? WHERE id = ?"
-        ).run(customerName, deliveryAddress, city, customer.id);
+        db.customers[custIdx] = customer;
       } else {
         customer = {
           id: generateServerId("cust"),
@@ -199,65 +172,12 @@ export async function POST(req: NextRequest) {
           notes: orderNotes ? `Checkout note: ${orderNotes}` : "",
           createdAt: now,
         };
-        db.prepare(
-          `INSERT INTO customers (id, name, phone, email, delivery_address, city, notes, created_at)
-           VALUES (?, ?, ?, NULL, ?, ?, ?, ?)`
-        ).run(
-          customer.id,
-          customer.name,
-          customer.phone,
-          customer.deliveryAddress,
-          customer.city,
-          customer.notes,
-          customer.createdAt
-        );
+        db.customers.unshift(customer);
       }
 
       const internalNotes = orderNotes
         ? `Customer checkout note: ${orderNotes}`
         : "Submitted from customer storefront WhatsApp checkout.";
-
-      db.prepare(
-        `INSERT INTO orders (id, order_number, customer_id, status, subtotal, discount_amount, delivery_fee, total_amount, payment_method, payment_status, tracking_reference, promotion_code, assigned_staff_id, internal_notes, cancellation_or_return_reason, whatsapp_handoff_at, created_at, updated_at)
-         VALUES (?, ?, ?, 'New', ?, ?, ?, ?, 'WhatsApp Manual', 'Unpaid', NULL, ?, 'adm-staff', ?, NULL, ?, ?, ?)`
-      ).run(
-        orderId,
-        orderNumber,
-        customer.id,
-        subtotal,
-        discountAmount,
-        deliveryFee,
-        totalAmount,
-        appliedCode ?? null,
-        internalNotes,
-        now,
-        now,
-        now
-      );
-
-      const historyId = generateServerId("sh");
-      db.prepare(
-        `INSERT INTO order_status_history (id, order_id, from_status, to_status, actor_id, actor_name, note, timestamp)
-         VALUES (?, ?, NULL, 'New', 'storefront', 'WhatsApp Checkout', 'Customer generated WhatsApp order summary.', ?)`
-      ).run(historyId, orderId, now);
-
-      const insertItem = db.prepare(
-        `INSERT INTO order_items (id, order_id, product_id, variant_id, product_name, variant_label, sku, quantity, unit_price)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      );
-      for (const item of orderItems) {
-        insertItem.run(
-          item.id,
-          item.orderId,
-          item.productId,
-          item.variantId,
-          item.productName,
-          item.variantLabel,
-          item.sku,
-          item.quantity,
-          item.unitPrice
-        );
-      }
 
       const order: Order = {
         id: orderId,
@@ -276,7 +196,7 @@ export async function POST(req: NextRequest) {
         whatsappHandoffAt: now,
         statusHistory: [
           {
-            id: historyId,
+            id: generateServerId("sh"),
             fromStatus: null,
             toStatus: "New",
             actorId: "storefront",
@@ -289,7 +209,9 @@ export async function POST(req: NextRequest) {
         updatedAt: now,
       };
 
-      const storeContent = getStoreContentFromDb(db);
+      db.orders.unshift(order);
+      db.orderItems.push(...orderItems);
+
       const formattedMessage = buildFormattedWhatsAppMessage({
         orderNumber: order.orderNumber,
         customerName: customer.name,
@@ -309,14 +231,14 @@ export async function POST(req: NextRequest) {
         order,
         items: orderItems,
         customer,
-        whatsappPhone: storeContent.whatsappOrderNumber,
+        whatsappPhone: db.storeContent.whatsappOrderNumber,
         formattedMessage,
         whatsappUrl: formatWaMeLink(
-          storeContent.whatsappOrderNumber,
+          db.storeContent.whatsappOrderNumber,
           formattedMessage
         ),
       };
-    })();
+    });
 
     return NextResponse.json(receipt, { status: 201 });
   } catch (err) {

@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { maskAddress, maskPhoneNumber } from "@/lib/format";
 import { hasPermission } from "@/lib/permissions";
 import { requireAdmin } from "@/server/auth";
-import { getDb } from "@/server/db";
-import { loadOrderWithHistory, mapCustomerRow } from "@/server/queries";
+import { mutateDb, readDbSnapshot } from "@/server/db";
 
 export async function GET(
   _req: NextRequest,
@@ -16,21 +15,17 @@ export async function GET(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const db = getDb();
+  const db = await readDbSnapshot();
   const canViewFull = hasPermission(auth.user.role, "customers:view_full");
 
-  const row = db
-    .prepare("SELECT * FROM customers WHERE id = ?")
-    .get(id) as Record<string, unknown> | undefined;
-  if (!row) {
+  const customer = db.customers.find((c) => c.id === id);
+  if (!customer) {
     return NextResponse.json({ error: "Customer not found." }, { status: 404 });
   }
 
-  const customer = mapCustomerRow(row);
-  const orderRows = db
-    .prepare("SELECT * FROM orders WHERE customer_id = ? ORDER BY created_at DESC")
-    .all(customer.id) as Array<Record<string, unknown>>;
-  const orders = orderRows.map((r) => loadOrderWithHistory(db, r));
+  const orders = db.orders
+    .filter((o) => o.customerId === customer.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const qualifying = orders.filter(
     (o) => o.status !== "Cancelled" && o.status !== "Returned"
   );
@@ -74,18 +69,21 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
 
-  const db = getDb();
-  const exists = db.prepare("SELECT id FROM customers WHERE id = ?").get(id);
-  if (!exists) {
-    return NextResponse.json({ error: "Customer not found." }, { status: 404 });
+  try {
+    const customer = await mutateDb((db) => {
+      const idx = db.customers.findIndex((c) => c.id === id);
+      if (idx === -1) throw new Error("Customer not found.");
+      db.customers[idx] = {
+        ...db.customers[idx],
+        notes: (body.notes ?? "").trim(),
+      };
+      return db.customers[idx];
+    });
+    return NextResponse.json({ customer });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Customer not found." },
+      { status: 404 }
+    );
   }
-
-  db.prepare("UPDATE customers SET notes = ? WHERE id = ?").run(
-    (body.notes ?? "").trim(),
-    id
-  );
-  const row = db
-    .prepare("SELECT * FROM customers WHERE id = ?")
-    .get(id) as Record<string, unknown>;
-  return NextResponse.json({ customer: mapCustomerRow(row) });
 }

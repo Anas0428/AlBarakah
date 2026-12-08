@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/server/auth";
-import { getDb } from "@/server/db";
-import { mapPromotionRow } from "@/server/queries";
+import { mutateDb } from "@/server/db";
 
 export async function PATCH(
   _req: NextRequest,
@@ -11,21 +10,21 @@ export async function PATCH(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const db = getDb();
-  const row = db
-    .prepare("SELECT * FROM promotions WHERE id = ?")
-    .get(id) as Record<string, unknown> | undefined;
-  if (!row) {
-    return NextResponse.json({ error: "Promotion not found." }, { status: 404 });
+  try {
+    const promotion = await mutateDb((db) => {
+      const idx = db.promotions.findIndex((p) => p.id === id);
+      if (idx === -1) throw new Error("Promotion not found.");
+      db.promotions[idx] = {
+        ...db.promotions[idx],
+        isActive: !db.promotions[idx].isActive,
+      };
+      return db.promotions[idx];
+    });
+    return NextResponse.json({ promotion });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Promotion not found." },
+      { status: 404 }
+    );
   }
-
-  const nextActive = row.is_active ? 0 : 1;
-  db.prepare("UPDATE promotions SET is_active = ? WHERE id = ?").run(
-    nextActive,
-    id
-  );
-  const updated = db
-    .prepare("SELECT * FROM promotions WHERE id = ?")
-    .get(id) as Record<string, unknown>;
-  return NextResponse.json({ promotion: mapPromotionRow(updated) });
 }

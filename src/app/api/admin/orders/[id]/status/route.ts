@@ -1,14 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { maskAddress, maskPhoneNumber } from "@/lib/format";
 import { hasPermission } from "@/lib/permissions";
 import { requireAdmin } from "@/server/auth";
-import { generateServerId, getDb } from "@/server/db";
-import {
-  loadOrderWithHistory,
-  mapCustomerRow,
-  mapOrderItemRow,
-  mapVariantRow,
-} from "@/server/queries";
+import { generateServerId, mutateDb } from "@/server/db";
+import { buildOrderDetail } from "@/server/queries";
 import { OrderStatus, PaymentStatus } from "@/types/domain";
 
 const ALLOWED_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
@@ -56,7 +50,6 @@ export async function PATCH(
     );
   }
 
-  const db = getDb();
   const canViewAll = hasPermission(auth.user.role, "orders:view_all");
   const canViewFullCustomer = hasPermission(
     auth.user.role,
@@ -64,13 +57,11 @@ export async function PATCH(
   );
 
   try {
-    const updatedOrder = db.transaction(() => {
-      const row = db
-        .prepare("SELECT * FROM orders WHERE id = ?")
-        .get(id) as Record<string, unknown> | undefined;
-      if (!row) throw new Error("Order not found.");
+    const order = await mutateDb((db) => {
+      const idx = db.orders.findIndex((o) => o.id === id);
+      if (idx === -1) throw new Error("Order not found.");
 
-      const current = loadOrderWithHistory(db, row);
+      const current = db.orders[idx];
       if (!canViewAll && current.assignedStaffId !== auth.user.id) {
         throw new Error("You can only update orders assigned to you.");
       }
@@ -91,10 +82,7 @@ export async function PATCH(
         );
       }
 
-      const itemRows = db
-        .prepare("SELECT * FROM order_items WHERE order_id = ?")
-        .all(current.id) as Array<Record<string, unknown>>;
-      const items = itemRows.map(mapOrderItemRow);
+      const items = db.orderItems.filter((i) => i.orderId === current.id);
       const now = new Date().toISOString();
 
       const wasReserved = STOCK_RESERVED_STATES.includes(current.status);
@@ -102,32 +90,28 @@ export async function PATCH(
 
       if (!wasReserved && willReserve) {
         for (const item of items) {
-          const vRow = db
-            .prepare("SELECT * FROM product_variants WHERE id = ?")
-            .get(item.variantId) as Record<string, unknown> | undefined;
-          if (!vRow) continue;
-          const variant = mapVariantRow(vRow);
+          const vIdx = db.variants.findIndex((v) => v.id === item.variantId);
+          if (vIdx === -1) continue;
+          const variant = db.variants[vIdx];
           if (variant.availableQuantity < item.quantity) {
             throw new Error(
               `Insufficient stock for ${variant.sku} (${variant.availableQuantity} available, ${item.quantity} ordered).`
             );
           }
-          db.prepare(
-            "UPDATE product_variants SET available_quantity = ? WHERE id = ?"
-          ).run(variant.availableQuantity - item.quantity, variant.id);
-
-          db.prepare(
-            `INSERT INTO inventory_movements (id, variant_id, quantity_change, reason, actor_id, actor_name, note, timestamp)
-             VALUES (?, ?, ?, 'Order Confirmed', ?, ?, ?, ?)`
-          ).run(
-            generateServerId("mov"),
-            variant.id,
-            -item.quantity,
-            auth.user.id,
-            auth.user.name,
-            `${current.orderNumber} confirmed`,
-            now
-          );
+          db.variants[vIdx] = {
+            ...variant,
+            availableQuantity: variant.availableQuantity - item.quantity,
+          };
+          db.inventoryMovements.unshift({
+            id: generateServerId("mov"),
+            variantId: variant.id,
+            quantityChange: -item.quantity,
+            reason: "Order Confirmed",
+            actorId: auth.user.id,
+            actorName: auth.user.name,
+            note: `${current.orderNumber} confirmed`,
+            timestamp: now,
+          });
         }
       }
 
@@ -136,28 +120,23 @@ export async function PATCH(
         (nextStatus === "Cancelled" || nextStatus === "Returned")
       ) {
         for (const item of items) {
-          const vRow = db
-            .prepare("SELECT * FROM product_variants WHERE id = ?")
-            .get(item.variantId) as Record<string, unknown> | undefined;
-          if (!vRow) continue;
-          const variant = mapVariantRow(vRow);
-          db.prepare(
-            "UPDATE product_variants SET available_quantity = ? WHERE id = ?"
-          ).run(variant.availableQuantity + item.quantity, variant.id);
-
-          db.prepare(
-            `INSERT INTO inventory_movements (id, variant_id, quantity_change, reason, actor_id, actor_name, note, timestamp)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-          ).run(
-            generateServerId("mov"),
-            variant.id,
-            item.quantity,
-            nextStatus === "Returned" ? "Return" : "Order Cancelled",
-            auth.user.id,
-            auth.user.name,
-            `${current.orderNumber} ${nextStatus.toLowerCase()}`,
-            now
-          );
+          const vIdx = db.variants.findIndex((v) => v.id === item.variantId);
+          if (vIdx === -1) continue;
+          const variant = db.variants[vIdx];
+          db.variants[vIdx] = {
+            ...variant,
+            availableQuantity: variant.availableQuantity + item.quantity,
+          };
+          db.inventoryMovements.unshift({
+            id: generateServerId("mov"),
+            variantId: variant.id,
+            quantityChange: item.quantity,
+            reason: nextStatus === "Returned" ? "Return" : "Order Cancelled",
+            actorId: auth.user.id,
+            actorName: auth.user.name,
+            note: `${current.orderNumber} ${nextStatus.toLowerCase()}`,
+            timestamp: now,
+          });
         }
       }
 
@@ -166,86 +145,35 @@ export async function PATCH(
           ? "Refunded"
           : current.paymentStatus;
 
-      const reasonVal =
-        body.cancellationOrReturnReason?.trim() ||
-        current.cancellationOrReturnReason ||
-        null;
-
-      db.prepare(
-        `UPDATE orders
-         SET status = ?, payment_status = ?, cancellation_or_return_reason = ?, updated_at = ?
-         WHERE id = ?`
-      ).run(nextStatus, nextPaymentStatus, reasonVal, now, current.id);
-
-      db.prepare(
-        `INSERT INTO order_status_history (id, order_id, from_status, to_status, actor_id, actor_name, note, timestamp)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(
-        generateServerId("sh"),
-        current.id,
-        current.status,
-        nextStatus,
-        auth.user.id,
-        auth.user.name,
-        body.note?.trim() || body.cancellationOrReturnReason?.trim() || null,
-        now
-      );
-
-      const refreshedRow = db
-        .prepare("SELECT * FROM orders WHERE id = ?")
-        .get(current.id) as Record<string, unknown>;
-      const updated = loadOrderWithHistory(db, refreshedRow);
-
-      const custRow = db
-        .prepare("SELECT * FROM customers WHERE id = ?")
-        .get(updated.customerId) as Record<string, unknown> | undefined;
-      const customer = custRow ? mapCustomerRow(custRow) : undefined;
-      const staffRow = updated.assignedStaffId
-        ? (db
-            .prepare("SELECT name FROM admin_users WHERE id = ?")
-            .get(updated.assignedStaffId) as { name: string } | undefined)
-        : undefined;
-
-      const customerView = !customer
-        ? {
-            id: "unknown",
-            name: "Unknown Customer",
-            phone: "—",
-            deliveryAddress: "—",
-            city: "—",
-            isMasked: !canViewFullCustomer,
-          }
-        : canViewFullCustomer
-          ? {
-              id: customer.id,
-              name: customer.name,
-              phone: customer.phone,
-              deliveryAddress: customer.deliveryAddress,
-              city: customer.city,
-              isMasked: false,
-            }
-          : {
-              id: customer.id,
-              name: customer.name,
-              phone: maskPhoneNumber(customer.phone),
-              deliveryAddress: maskAddress(
-                customer.deliveryAddress,
-                customer.city
-              ),
-              city: customer.city,
-              isMasked: true,
-            };
-
-      return {
-        ...updated,
-        customer: customerView,
-        items,
-        itemCount: items.reduce((s, i) => s + i.quantity, 0),
-        assignedStaffName: staffRow?.name ?? "Unassigned",
+      db.orders[idx] = {
+        ...current,
+        status: nextStatus,
+        paymentStatus: nextPaymentStatus,
+        cancellationOrReturnReason:
+          body.cancellationOrReturnReason?.trim() ||
+          current.cancellationOrReturnReason,
+        statusHistory: [
+          ...current.statusHistory,
+          {
+            id: generateServerId("sh"),
+            fromStatus: current.status,
+            toStatus: nextStatus,
+            actorId: auth.user.id,
+            actorName: auth.user.name,
+            note:
+              body.note?.trim() ||
+              body.cancellationOrReturnReason?.trim() ||
+              undefined,
+            timestamp: now,
+          },
+        ],
+        updatedAt: now,
       };
-    })();
 
-    return NextResponse.json({ order: updatedOrder });
+      return buildOrderDetail(db, db.orders[idx], canViewFullCustomer);
+    });
+
+    return NextResponse.json({ order });
   } catch (err) {
     return NextResponse.json(
       {

@@ -23,14 +23,13 @@ import {
 import { useAdminAuth } from "@/context/AdminAuthContext";
 import {
   ADMIN_NAV_ITEMS,
-  ALL_ROLES,
+  getPortalPrefix,
   ROLE_DEFINITIONS,
 } from "@/lib/permissions";
-import { AdminRole } from "@/types/domain";
-import { Badge } from "@/components/ui/Primitives";
+import { AccessDenied, Badge } from "@/components/ui/Primitives";
 
 const NAV_ICONS: Record<string, React.ReactNode> = {
-  "/": <LayoutDashboard className="h-4 w-4" />,
+  "": <LayoutDashboard className="h-4 w-4" />,
   "/catalog": <ShoppingBag className="h-4 w-4" />,
   "/inventory": <Boxes className="h-4 w-4" />,
   "/orders": <ClipboardList className="h-4 w-4" />,
@@ -42,11 +41,13 @@ const NAV_ICONS: Record<string, React.ReactNode> = {
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const portalPrefix = getPortalPrefix(pathname);
+  const isManagerPortal = portalPrefix === "/manager";
+
   const {
     currentUser,
     authLoading,
     role,
-    switchRole,
     logout,
     can,
     canAny,
@@ -58,9 +59,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!authLoading && !currentUser) {
-      router.replace("/login");
+      router.replace(`${portalPrefix}/login`);
     }
-  }, [authLoading, currentUser, router]);
+  }, [authLoading, currentUser, portalPrefix, router]);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -73,14 +74,21 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   const handleLogout = async () => {
     await logout();
-    router.replace("/login");
+    router.replace(`${portalPrefix}/login`);
     router.refresh();
   };
 
-  const visibleNavItems = ADMIN_NAV_ITEMS.filter((item) =>
-    canAny(item.requiredAnyPermissions)
-  );
+  const visibleNavItems = ADMIN_NAV_ITEMS.filter((item) => {
+    if (isManagerPortal && item.href === "/staff") return false;
+    return canAny(item.requiredAnyPermissions);
+  });
   const roleDef = ROLE_DEFINITIONS[role];
+
+  const managerPortalBlocked =
+    isManagerPortal &&
+    currentUser &&
+    role !== "STORE_MANAGER" &&
+    role !== "OWNER_SUPER_ADMIN";
 
   return (
     <div className="min-h-screen bg-stone-50 text-stone-900">
@@ -96,7 +104,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           <div className="space-y-2 text-center">
             <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-emerald-800 border-t-transparent" />
             <p className="text-xs font-medium text-stone-500">
-              {authLoading ? "Verifying admin session..." : "Redirecting to sign in..."}
+              {authLoading
+                ? "Verifying session..."
+                : "Redirecting to sign in..."}
             </p>
           </div>
         </div>
@@ -105,14 +115,15 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-screen">
         {/* Desktop Sidebar */}
         <aside
-          aria-label="Primary admin navigation"
+          aria-label="Portal navigation"
           className="hidden w-64 shrink-0 flex-col border-r border-stone-200 bg-white lg:flex"
         >
           <SidebarContent
             pathname={pathname}
+            portalPrefix={portalPrefix}
             visibleNavItems={visibleNavItems}
             roleLabel={roleDef.label}
-            userName={currentUser?.name ?? "Admin"}
+            userName={currentUser?.name ?? "Staff"}
             userEmail={currentUser?.email ?? ""}
             badgeTone={roleDef.badgeTone}
             onLogout={handleLogout}
@@ -144,9 +155,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               </div>
               <SidebarContent
                 pathname={pathname}
+                portalPrefix={portalPrefix}
                 visibleNavItems={visibleNavItems}
                 roleLabel={roleDef.label}
-                userName={currentUser?.name ?? "Admin"}
+                userName={currentUser?.name ?? "Staff"}
                 userEmail={currentUser?.email ?? ""}
                 badgeTone={roleDef.badgeTone}
                 onNavigate={() => setMobileMenuOpen(false)}
@@ -173,35 +185,16 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 <div className="flex items-center gap-2">
                   <span className="inline-flex h-2 w-2 rounded-full bg-emerald-600" />
                   <span className="text-xs font-medium uppercase tracking-wider text-stone-500">
-                    Protected Admin Workspace · SQLite DB
+                    {isManagerPortal
+                      ? "Albarakah Manager Workspace"
+                      : "Albarakah Admin Workspace"}
                   </span>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                <div className="flex items-center gap-2">
-                  <label
-                    htmlFor="role-switcher"
-                    className="text-xs font-medium text-stone-600"
-                  >
-                    Demo Role:
-                  </label>
-                  <select
-                    id="role-switcher"
-                    value={role}
-                    onChange={(e) => switchRole(e.target.value as AdminRole)}
-                    className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-800 shadow-2xs transition focus:border-emerald-700 focus:outline-hidden focus:ring-2 focus:ring-emerald-700/20"
-                  >
-                    {ALL_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {ROLE_DEFINITIONS[r].label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
                 <Link
-                  href="/store"
+                  href="/"
                   className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-700/30 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-900 transition hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-emerald-700"
                 >
                   <Store className="h-3.5 w-3.5" />
@@ -212,11 +205,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   <button
                     type="button"
                     onClick={resetAllDemoData}
-                    title="Reset SQLite database to initial seed data"
+                    title="Reset store data to initial seed state"
                     className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-stone-700 transition hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-emerald-700"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Reset DB</span>
+                    <span className="hidden sm:inline">Reset Data</span>
                   </button>
                 ) : null}
 
@@ -239,8 +232,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               </div>
             ) : role === "ORDER_STAFF" && currentUser ? (
               <div className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-xs text-amber-900">
-                Scoped Staff View ({currentUser.name}): server returns only
-                assigned orders and masked customer contact details.
+                Scoped Staff View ({currentUser.name}): showing assigned orders
+                and masked customer contact details.
               </div>
             ) : null}
           </header>
@@ -249,7 +242,14 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             id="main-content"
             className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6"
           >
-            {children}
+            {managerPortalBlocked ? (
+              <AccessDenied
+                roleLabel={roleDef.label}
+                sectionName="Manager Portal"
+              />
+            ) : (
+              children
+            )}
           </main>
         </div>
       </div>
@@ -298,6 +298,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
 function SidebarContent({
   pathname,
+  portalPrefix,
   visibleNavItems,
   roleLabel,
   userName,
@@ -307,6 +308,7 @@ function SidebarContent({
   onLogout,
 }: {
   pathname: string;
+  portalPrefix: "/admin" | "/manager";
   visibleNavItems: typeof ADMIN_NAV_ITEMS;
   roleLabel: string;
   userName: string;
@@ -327,22 +329,25 @@ function SidebarContent({
               Albarakah Textile
             </div>
             <div className="text-[11px] text-stone-500">
-              Store Administration
+              {portalPrefix === "/manager"
+                ? "Manager Portal"
+                : "Store Administration"}
             </div>
           </div>
         </div>
 
         <nav aria-label="Store management sections" className="mt-6 space-y-1">
           {visibleNavItems.map((item) => {
+            const fullHref = `${portalPrefix}${item.href}`;
             const active =
-              item.href === "/"
-                ? pathname === "/"
-                : pathname.startsWith(item.href);
+              item.href === ""
+                ? pathname === portalPrefix
+                : pathname.startsWith(fullHref);
 
             return (
               <Link
-                key={item.href}
-                href={item.href}
+                key={fullHref}
+                href={fullHref}
                 onClick={onNavigate}
                 aria-current={active ? "page" : undefined}
                 className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-emerald-700 ${
@@ -372,7 +377,7 @@ function SidebarContent({
           {userEmail}
         </p>
         <div className="mt-2 flex items-center justify-between border-t border-stone-200 pt-2">
-          <span className="text-[11px] text-stone-500">SQLite Session</span>
+          <span className="text-[11px] text-stone-500">Authenticated</span>
           <button
             type="button"
             onClick={onLogout}

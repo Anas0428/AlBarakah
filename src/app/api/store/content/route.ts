@@ -1,9 +1,8 @@
 import { connection, NextResponse } from "next/server";
-import { getDb } from "@/server/db";
-import { getStoreContentFromDb } from "@/server/queries";
+import { readDbSnapshot } from "@/server/db";
 
 export async function GET() {
   await connection();
-  const db = getDb();
-  return NextResponse.json(getStoreContentFromDb(db));
+  const db = await readDbSnapshot();
+  return NextResponse.json(db.storeContent);
 }

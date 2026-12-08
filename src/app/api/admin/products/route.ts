@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { SaveProductInput } from "@/services/catalogService";
 import { requireAdmin } from "@/server/auth";
-import { generateServerId, getDb } from "@/server/db";
-import { listProductsWithVariantsFromDb } from "@/server/queries";
-import { ProductImage } from "@/types/domain";
+import { generateServerId, mutateDb, readDbSnapshot } from "@/server/db";
+import { listProductsWithVariants } from "@/server/queries";
+import { Product, ProductImage, ProductVariant } from "@/types/domain";
 
 export async function GET() {
   const auth = await requireAdmin("catalog:view");
   if (!auth.ok) return auth.response;
 
-  const db = getDb();
+  const db = await readDbSnapshot();
   return NextResponse.json({
-    products: listProductsWithVariantsFromDb(db, false),
+    products: listProductsWithVariants(db, false),
   });
 }
 
@@ -39,9 +39,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const db = getDb();
   const now = new Date().toISOString();
-
   const normalizedImages: ProductImage[] = (input.images ?? []).map(
     (img, index) => ({
       ...img,
@@ -53,133 +51,97 @@ export async function POST(req: NextRequest) {
   );
 
   try {
-    const savedId = db.transaction(() => {
+    const saved = await mutateDb((db) => {
       const productId = input.id || generateServerId("prod");
       const salePrice =
-        input.salePrice && input.salePrice > 0 ? Number(input.salePrice) : null;
+        input.salePrice && input.salePrice > 0 ? Number(input.salePrice) : undefined;
 
       if (input.id) {
-        const exists = db
-          .prepare("SELECT id FROM products WHERE id = ?")
-          .get(input.id);
-        if (!exists) throw new Error("Product not found.");
-
-        db.prepare(
-          `UPDATE products
-           SET name = ?, sku = ?, description = ?, category_id = ?, collection_ids_json = ?,
-               base_price = ?, sale_price = ?, status = ?, visibility = ?, is_featured = ?,
-               images_json = ?, updated_at = ?
-           WHERE id = ?`
-        ).run(
-          input.name.trim(),
-          input.sku.trim(),
-          (input.description ?? "").trim(),
-          input.categoryId,
-          JSON.stringify(input.collectionIds ?? []),
-          Number(input.basePrice),
+        const idx = db.products.findIndex((p) => p.id === input.id);
+        if (idx === -1) throw new Error("Product not found.");
+        db.products[idx] = {
+          ...db.products[idx],
+          name: input.name.trim(),
+          sku: input.sku.trim(),
+          description: (input.description ?? "").trim(),
+          categoryId: input.categoryId,
+          collectionIds: input.collectionIds ?? [],
+          basePrice: Number(input.basePrice),
           salePrice,
-          input.status,
-          input.visibility,
-          input.isFeatured ? 1 : 0,
-          JSON.stringify(normalizedImages),
-          now,
-          productId
-        );
+          status: input.status,
+          visibility: input.visibility,
+          isFeatured: Boolean(input.isFeatured),
+          images: normalizedImages,
+          updatedAt: now,
+        };
       } else {
-        db.prepare(
-          `INSERT INTO products (id, name, sku, description, category_id, collection_ids_json, base_price, sale_price, status, visibility, is_featured, images_json, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(
-          productId,
-          input.name.trim(),
-          input.sku.trim(),
-          (input.description ?? "").trim(),
-          input.categoryId,
-          JSON.stringify(input.collectionIds ?? []),
-          Number(input.basePrice),
+        const created: Product = {
+          id: productId,
+          name: input.name.trim(),
+          sku: input.sku.trim(),
+          description: (input.description ?? "").trim(),
+          categoryId: input.categoryId,
+          collectionIds: input.collectionIds ?? [],
+          basePrice: Number(input.basePrice),
           salePrice,
-          input.status,
-          input.visibility,
-          input.isFeatured ? 1 : 0,
-          JSON.stringify(normalizedImages),
-          now,
-          now
-        );
+          status: input.status,
+          visibility: input.visibility,
+          isFeatured: Boolean(input.isFeatured),
+          images: normalizedImages,
+          createdAt: now,
+          updatedAt: now,
+        };
+        db.products.unshift(created);
       }
 
-      // Reconcile variants while preserving IDs referenced by order_items / movements
-      const existingVariants = db
-        .prepare("SELECT id FROM product_variants WHERE product_id = ?")
-        .all(productId) as Array<{ id: string }>;
-      const existingIds = new Set(existingVariants.map((v) => v.id));
       const incomingIds = new Set(
         input.variants.map((v) => v.id).filter(Boolean) as string[]
       );
+      const referencedVariantIds = new Set(db.orderItems.map((i) => i.variantId));
 
-      for (const oldId of existingIds) {
-        if (!incomingIds.has(oldId)) {
-          const refCount = (
-            db
-              .prepare("SELECT COUNT(*) as c FROM order_items WHERE variant_id = ?")
-              .get(oldId) as { c: number }
-          ).c;
-          if (refCount === 0) {
-            db.prepare("DELETE FROM product_variants WHERE id = ?").run(oldId);
-          }
-        }
-      }
-
-      const updateVar = db.prepare(
-        `UPDATE product_variants
-         SET sku = ?, size = ?, color = ?, color_hex = ?, price_override = ?,
-             available_quantity = ?, low_stock_threshold = ?
-         WHERE id = ? AND product_id = ?`
-      );
-      const insertVar = db.prepare(
-        `INSERT INTO product_variants (id, product_id, sku, size, color, color_hex, price_override, available_quantity, low_stock_threshold)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      );
+      db.variants = db.variants.filter((v) => {
+        if (v.productId !== productId) return true;
+        if (incomingIds.has(v.id)) return true;
+        return referencedVariantIds.has(v.id);
+      });
 
       for (const v of input.variants) {
         const priceOverride =
-          v.priceOverride && v.priceOverride > 0 ? Number(v.priceOverride) : null;
-        const avail = Math.max(0, Math.floor(Number(v.availableQuantity) || 0));
-        const thresh = Math.max(0, Math.floor(Number(v.lowStockThreshold) || 5));
-
-        if (v.id && existingIds.has(v.id)) {
-          updateVar.run(
-            v.sku.trim(),
-            v.size.trim(),
-            v.color.trim(),
-            v.colorHex || "#475569",
-            priceOverride,
-            avail,
-            thresh,
-            v.id,
-            productId
-          );
+          v.priceOverride && v.priceOverride > 0
+            ? Number(v.priceOverride)
+            : undefined;
+        const nextVariant: ProductVariant = {
+          id: v.id || generateServerId("var"),
+          productId,
+          sku: v.sku.trim(),
+          size: v.size.trim(),
+          color: v.color.trim(),
+          colorHex: v.colorHex || "#475569",
+          priceOverride,
+          availableQuantity: Math.max(
+            0,
+            Math.floor(Number(v.availableQuantity) || 0)
+          ),
+          lowStockThreshold: Math.max(
+            0,
+            Math.floor(Number(v.lowStockThreshold) || 5)
+          ),
+        };
+        const existingIdx = db.variants.findIndex((ev) => ev.id === nextVariant.id);
+        if (existingIdx !== -1) {
+          db.variants[existingIdx] = nextVariant;
         } else {
-          insertVar.run(
-            v.id || generateServerId("var"),
-            productId,
-            v.sku.trim(),
-            v.size.trim(),
-            v.color.trim(),
-            v.colorHex || "#475569",
-            priceOverride,
-            avail,
-            thresh
-          );
+          db.variants.push(nextVariant);
         }
       }
 
-      return productId;
-    })();
+      return listProductsWithVariants(db, false).find((p) => p.id === productId);
+    });
 
-    const saved = listProductsWithVariantsFromDb(db, false).find(
-      (p) => p.id === savedId
+    return NextResponse.json(
+      { product: saved },
+      { status: input.id ? 200 : 201 }
     );
-    return NextResponse.json({ product: saved }, { status: input.id ? 200 : 201 });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to save product." },

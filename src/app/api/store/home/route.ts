@@ -1,27 +1,23 @@
-import { NextResponse } from "next/server";
-import { getDb } from "@/server/db";
-import {
-  getStoreContentFromDb,
-  listProductsWithVariantsFromDb,
-  mapCategoryRow,
-  mapPromotionRow,
-} from "@/server/queries";
+import { connection, NextResponse } from "next/server";
+import { readDbSnapshot } from "@/server/db";
+import { listProductsWithVariants } from "@/server/queries";
 
 export async function GET() {
-  const db = getDb();
-  const published = listProductsWithVariantsFromDb(db, true);
-  const catRows = db
-    .prepare("SELECT * FROM categories ORDER BY display_order ASC")
-    .all() as Array<Record<string, unknown>>;
-  const allCats = catRows.map(mapCategoryRow);
+  await connection();
+  const db = await readDbSnapshot();
+  const published = listProductsWithVariants(db, true);
+  const allCats = [...db.categories].sort(
+    (a, b) => a.displayOrder - b.displayOrder
+  );
 
   const today = new Date().toISOString().slice(0, 10);
-  const promoRows = db
-    .prepare(
-      `SELECT * FROM promotions
-       WHERE is_active = 1 AND valid_from <= ? AND valid_to >= ? AND usage_count < usage_limit`
-    )
-    .all(today, today) as Array<Record<string, unknown>>;
+  const activePromotions = db.promotions.filter(
+    (p) =>
+      p.isActive &&
+      p.validFrom <= today &&
+      p.validTo >= today &&
+      p.usageCount < p.usageLimit
+  );
 
   const featuredProducts = published.filter((p) => p.isFeatured);
   const newArrivals = published.filter((p) =>
@@ -36,7 +32,7 @@ export async function GET() {
     allPublishedProducts: published,
     categories: allCats.filter((c) => c.kind === "category"),
     collections: allCats.filter((c) => c.kind === "collection"),
-    activePromotions: promoRows.map(mapPromotionRow),
-    storeContent: getStoreContentFromDb(db),
+    activePromotions,
+    storeContent: db.storeContent,
   });
 }

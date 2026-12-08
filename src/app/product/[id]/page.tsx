@@ -82,7 +82,7 @@ export default function ProductDetailPage() {
           This item is currently archived or unavailable in the storefront.
         </p>
         <Link
-          href="/store/catalog"
+          href="/catalog"
           className="mt-5 inline-flex items-center gap-2 rounded-xl bg-emerald-900 px-5 py-2.5 text-sm font-semibold text-white"
         >
           Back to Catalog
@@ -155,7 +155,7 @@ export default function ProductDetailPage() {
       maxStock,
     });
     if (result.ok && goToCart) {
-      router.push("/store/cart");
+      router.push("/cart");
     }
   };
 
@@ -163,7 +163,7 @@ export default function ProductDetailPage() {
     <div className="mx-auto max-w-7xl space-y-12 px-4 py-8 sm:px-6">
       <div>
         <Link
-          href="/store/catalog"
+          href="/catalog"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-600 hover:text-emerald-900"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Back to Catalog

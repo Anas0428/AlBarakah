@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { maskAddress, maskPhoneNumber } from "@/lib/format";
 import { hasPermission } from "@/lib/permissions";
 import { requireAdmin } from "@/server/auth";
-import { getDb } from "@/server/db";
-import { loadOrderWithHistory, mapCustomerRow } from "@/server/queries";
+import { readDbSnapshot } from "@/server/db";
 
 export async function GET() {
   const auth = await requireAdmin([
@@ -12,21 +11,14 @@ export async function GET() {
   ]);
   if (!auth.ok) return auth.response;
 
-  const db = getDb();
+  const db = await readDbSnapshot();
   const canViewFull = hasPermission(auth.user.role, "customers:view_full");
 
-  const customerRows = db
-    .prepare("SELECT * FROM customers")
-    .all() as Array<Record<string, unknown>>;
-  const orderRows = db
-    .prepare("SELECT * FROM orders ORDER BY created_at DESC")
-    .all() as Array<Record<string, unknown>>;
-  const allOrders = orderRows.map((r) => loadOrderWithHistory(db, r));
-
-  const customers = customerRows
-    .map((row) => {
-      const customer = mapCustomerRow(row);
-      const custOrders = allOrders.filter((o) => o.customerId === customer.id);
+  const customers = db.customers
+    .map((customer) => {
+      const custOrders = db.orders
+        .filter((o) => o.customerId === customer.id)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       const qualifying = custOrders.filter(
         (o) => o.status !== "Cancelled" && o.status !== "Returned"
       );

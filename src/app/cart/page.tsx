@@ -84,7 +84,7 @@ export default function StoreCartPage() {
           begin your order.
         </p>
         <Link
-          href="/store/catalog"
+          href="/catalog"
           className="mt-6 inline-flex items-center gap-2 rounded-xl bg-emerald-900 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-800"
         >
           Browse Catalog <ArrowRight className="h-4 w-4" />
@@ -131,7 +131,7 @@ export default function StoreCartPage() {
 
               <div className="min-w-0 flex-1">
                 <Link
-                  href={`/store/product/${item.productId}`}
+                  href={`/product/${item.productId}`}
                   className="text-sm font-semibold text-stone-900 hover:text-emerald-800"
                 >
                   {item.productName}
@@ -282,7 +282,7 @@ export default function StoreCartPage() {
             </div>
 
             <Link
-              href="/store/checkout"
+              href="/checkout"
               className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-900 px-5 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-800"
             >
               Proceed to WhatsApp Checkout

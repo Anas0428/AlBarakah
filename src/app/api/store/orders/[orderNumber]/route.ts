@@ -1,46 +1,29 @@
-import { NextRequest, NextResponse } from "next/server";
+import { connection, NextRequest, NextResponse } from "next/server";
 import {
   buildFormattedWhatsAppMessage,
   formatWaMeLink,
 } from "@/lib/storefrontHelpers";
-import { getDb } from "@/server/db";
-import {
-  getStoreContentFromDb,
-  loadOrderWithHistory,
-  mapCustomerRow,
-  mapOrderItemRow,
-} from "@/server/queries";
+import { readDbSnapshot } from "@/server/db";
 
 export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ orderNumber: string }> }
 ) {
+  await connection();
   const { orderNumber } = await context.params;
-  const db = getDb();
+  const db = await readDbSnapshot();
 
-  const orderRow = db
-    .prepare("SELECT * FROM orders WHERE order_number = ?")
-    .get(orderNumber) as Record<string, unknown> | undefined;
-
-  if (!orderRow) {
+  const order = db.orders.find((o) => o.orderNumber === orderNumber);
+  if (!order) {
     return NextResponse.json({ receipt: null }, { status: 404 });
   }
 
-  const order = loadOrderWithHistory(db, orderRow);
-  const custRow = db
-    .prepare("SELECT * FROM customers WHERE id = ?")
-    .get(order.customerId) as Record<string, unknown> | undefined;
-  if (!custRow) {
+  const customer = db.customers.find((c) => c.id === order.customerId);
+  if (!customer) {
     return NextResponse.json({ receipt: null }, { status: 404 });
   }
 
-  const customer = mapCustomerRow(custRow);
-  const itemRows = db
-    .prepare("SELECT * FROM order_items WHERE order_id = ?")
-    .all(order.id) as Array<Record<string, unknown>>;
-  const items = itemRows.map(mapOrderItemRow);
-
-  const storeContent = getStoreContentFromDb(db);
+  const items = db.orderItems.filter((i) => i.orderId === order.id);
   const formattedMessage = buildFormattedWhatsAppMessage({
     orderNumber: order.orderNumber,
     customerName: customer.name,
@@ -60,10 +43,10 @@ export async function GET(
       order,
       items,
       customer,
-      whatsappPhone: storeContent.whatsappOrderNumber,
+      whatsappPhone: db.storeContent.whatsappOrderNumber,
       formattedMessage,
       whatsappUrl: formatWaMeLink(
-        storeContent.whatsappOrderNumber,
+        db.storeContent.whatsappOrderNumber,
         formattedMessage
       ),
     },

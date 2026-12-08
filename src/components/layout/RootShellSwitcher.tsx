@@ -10,21 +10,26 @@ import { StoreShell } from "@/components/store/StoreShell";
 export function RootShellSwitcher({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
-  if (pathname.startsWith("/store")) {
-    return (
-      <CartProvider>
-        <StoreShell>{children}</StoreShell>
-      </CartProvider>
-    );
-  }
-
-  if (pathname === "/login") {
+  if (pathname === "/admin/login" || pathname === "/manager/login") {
     return <AdminAuthProvider>{children}</AdminAuthProvider>;
   }
 
+  if (
+    pathname === "/admin" ||
+    pathname.startsWith("/admin/") ||
+    pathname === "/manager" ||
+    pathname.startsWith("/manager/")
+  ) {
+    return (
+      <AdminAuthProvider>
+        <AdminShell>{children}</AdminShell>
+      </AdminAuthProvider>
+    );
+  }
+
   return (
-    <AdminAuthProvider>
-      <AdminShell>{children}</AdminShell>
-    </AdminAuthProvider>
+    <CartProvider>
+      <StoreShell>{children}</StoreShell>
+    </CartProvider>
   );
 }

@@ -114,7 +114,6 @@ export default function StaffAccessPage() {
                     <div className="font-medium text-stone-900">
                       {user.name}
                     </div>
-                    <div className="text-xs text-stone-500">{user.email}</div>
                   </td>
                   <td className="px-4 py-3">
                     <select

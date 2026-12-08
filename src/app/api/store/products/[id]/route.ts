@@ -1,17 +1,15 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getDb } from "@/server/db";
-import {
-  getStoreContentFromDb,
-  listProductsWithVariantsFromDb,
-} from "@/server/queries";
+import { connection, NextRequest, NextResponse } from "next/server";
+import { readDbSnapshot } from "@/server/db";
+import { listProductsWithVariants } from "@/server/queries";
 
 export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  await connection();
   const { id } = await context.params;
-  const db = getDb();
-  const published = listProductsWithVariantsFromDb(db, true);
+  const db = await readDbSnapshot();
+  const published = listProductsWithVariants(db, true);
   const product = published.find((p) => p.id === id) ?? null;
   const relatedProducts = product
     ? published
@@ -22,6 +20,6 @@ export async function GET(
   return NextResponse.json({
     product,
     relatedProducts,
-    storeContent: getStoreContentFromDb(db),
+    storeContent: db.storeContent,
   });
 }

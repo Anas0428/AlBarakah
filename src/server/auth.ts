@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -7,86 +6,15 @@ import {
   ROLE_DEFINITIONS,
 } from "@/lib/permissions";
 import { AdminRole, AdminUser, Permission } from "@/types/domain";
-import { getDb } from "./db";
+import { readDbSnapshot } from "./db";
+import {
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_SECONDS,
+  signSessionToken,
+  verifySessionToken,
+} from "./token";
 
-export const SESSION_COOKIE_NAME = "albarakah_session";
-const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
-
-const globalForSecret = globalThis as unknown as {
-  __albarakahFallbackSecret?: string;
-};
-
-function getAuthSecret(): string {
-  if (process.env.AUTH_SECRET && process.env.AUTH_SECRET.length >= 16) {
-    return process.env.AUTH_SECRET;
-  }
-  if (!globalForSecret.__albarakahFallbackSecret) {
-    globalForSecret.__albarakahFallbackSecret = crypto
-      .randomBytes(32)
-      .toString("hex");
-  }
-  return globalForSecret.__albarakahFallbackSecret;
-}
-
-interface SessionPayload {
-  uid: string;
-  role: AdminRole;
-  exp: number;
-}
-
-export function signSessionToken(userId: string, role: AdminRole): string {
-  const payload: SessionPayload = {
-    uid: userId,
-    role,
-    exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
-  };
-  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const sig = crypto
-    .createHmac("sha256", getAuthSecret())
-    .update(encoded)
-    .digest("base64url");
-  return `${encoded}.${sig}`;
-}
-
-export function verifySessionToken(token: string): SessionPayload | null {
-  const [encoded, sig] = token.split(".");
-  if (!encoded || !sig) return null;
-
-  const expectedSig = crypto
-    .createHmac("sha256", getAuthSecret())
-    .update(encoded)
-    .digest("base64url");
-
-  const sigBuf = Buffer.from(sig);
-  const expectedBuf = Buffer.from(expectedSig);
-  if (
-    sigBuf.length !== expectedBuf.length ||
-    !crypto.timingSafeEqual(sigBuf, expectedBuf)
-  ) {
-    return null;
-  }
-
-  try {
-    const parsed = JSON.parse(
-      Buffer.from(encoded, "base64url").toString("utf8")
-    ) as SessionPayload;
-    if (!parsed.uid || !parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-interface AdminUserRow {
-  id: string;
-  name: string;
-  email: string;
-  role: AdminRole;
-  status: "active" | "suspended";
-  last_active_at: string;
-}
+export { SESSION_COOKIE_NAME, signSessionToken, verifySessionToken };
 
 export async function getSessionAdminUser(): Promise<AdminUser | null> {
   const cookieStore = await cookies();
@@ -96,15 +24,8 @@ export async function getSessionAdminUser(): Promise<AdminUser | null> {
   const payload = verifySessionToken(token);
   if (!payload) return null;
 
-  const db = getDb();
-  const row = db
-    .prepare(
-      `SELECT id, name, email, role, status, last_active_at
-       FROM admin_users
-       WHERE id = ?`
-    )
-    .get(payload.uid) as AdminUserRow | undefined;
-
+  const snapshot = await readDbSnapshot();
+  const row = snapshot.adminUsers.find((u) => u.id === payload.uid);
   if (!row || row.status !== "active") {
     return null;
   }
@@ -116,7 +37,7 @@ export async function getSessionAdminUser(): Promise<AdminUser | null> {
     role: row.role,
     permissions: ROLE_DEFINITIONS[row.role].permissions,
     status: row.status,
-    lastActiveAt: row.last_active_at,
+    lastActiveAt: row.lastActiveAt,
   };
 }
 
