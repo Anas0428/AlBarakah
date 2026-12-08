@@ -177,7 +177,7 @@ export default function PromotionsPage() {
             <button
               type="button"
               onClick={() => openPromoModal(null)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 sm:min-h-0"
             >
               <Plus className="h-4 w-4" />
               Create Discount Code
@@ -288,14 +288,14 @@ export default function PromotionsPage() {
                             <button
                               type="button"
                               onClick={() => openPromoModal(promo)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                              className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-stone-200 px-3 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100 sm:min-h-0 sm:px-2.5"
                             >
                               <Edit3 className="h-3.5 w-3.5" /> Edit
                             </button>
                             <button
                               type="button"
                               onClick={() => handleTogglePromo(promo)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                              className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-stone-200 px-3 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100 sm:min-h-0 sm:px-2.5"
                             >
                               <Power className="h-3.5 w-3.5" />
                               {promo.isActive ? "Disable" : "Enable"}
@@ -477,7 +477,7 @@ export default function PromotionsPage() {
               <div className="mt-4 flex justify-end">
                 <button
                   type="submit"
-                  className="rounded-xl bg-emerald-800 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                  className="inline-flex min-h-11 items-center rounded-xl bg-emerald-800 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 sm:min-h-0"
                 >
                   Save Store Content
                 </button>
@@ -660,13 +660,13 @@ export default function PromotionsPage() {
             <button
               type="button"
               onClick={() => setModalOpen(false)}
-              className="rounded-lg border border-stone-300 px-4 py-2 text-xs font-medium text-stone-700"
+              className="inline-flex min-h-11 items-center rounded-lg border border-stone-300 px-4 py-2 text-xs font-medium text-stone-700 sm:min-h-0"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="rounded-lg bg-emerald-800 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+              className="inline-flex min-h-11 items-center rounded-lg bg-emerald-800 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 sm:min-h-0"
             >
               Save Promotion
             </button>

@@ -142,7 +142,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               className="fixed inset-0 bg-stone-950/40"
               onClick={() => setMobileMenuOpen(false)}
             />
-            <aside className="relative z-50 flex w-72 max-w-[85vw] flex-col bg-white shadow-xl">
+            <aside className="relative z-50 flex w-72 max-w-[85vw] flex-col bg-white pb-[env(safe-area-inset-bottom)] shadow-xl">
               <div className="flex items-center justify-end border-b border-stone-100 px-4 py-2">
                 <button
                   type="button"
@@ -182,9 +182,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 >
                   <Menu className="h-5 w-5" />
                 </button>
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex h-2 w-2 rounded-full bg-emerald-600" />
-                  <span className="text-xs font-medium uppercase tracking-wider text-stone-500">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="inline-flex h-2 w-2 shrink-0 rounded-full bg-emerald-600" />
+                  <span className="truncate text-xs font-medium uppercase tracking-wider text-stone-500">
                     {isManagerPortal
                       ? "Albarakah Manager Workspace"
                       : "Albarakah Admin Workspace"}
@@ -258,7 +258,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       <div
         aria-live="polite"
         role="status"
-        className="fixed bottom-4 right-4 z-50 flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0 print:hidden"
+        className="fixed bottom-4 right-4 z-50 flex w-full max-w-sm flex-col gap-2 px-4 pb-[env(safe-area-inset-bottom)] sm:px-0 print:hidden"
       >
         {toasts.map((toast) => (
           <div

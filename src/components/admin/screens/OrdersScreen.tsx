@@ -290,7 +290,7 @@ export default function OrdersPage() {
             <button
               type="button"
               onClick={handleExportOrdersCsv}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-800 hover:bg-stone-50"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-800 hover:bg-stone-50 sm:min-h-0"
             >
               <Download className="h-4 w-4 text-emerald-700" />
               Export Filtered CSV
@@ -411,7 +411,7 @@ export default function OrdersPage() {
                     <button
                       type="button"
                       onClick={() => openOrderDetail(order.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                      className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-stone-200 bg-white px-3 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100 sm:min-h-0 sm:px-2.5"
                     >
                       <Eye className="h-3.5 w-3.5" />
                       Inspect
@@ -458,7 +458,7 @@ export default function OrdersPage() {
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100 sm:min-h-0"
                 >
                   <Printer className="h-3.5 w-3.5" />
                   Print Slip
@@ -467,7 +467,7 @@ export default function OrdersPage() {
                   <button
                     type="button"
                     onClick={handleExportSinglePackingCsv}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100 sm:min-h-0"
                   >
                     <Download className="h-3.5 w-3.5" />
                     Export Packing CSV
@@ -537,7 +537,7 @@ export default function OrdersPage() {
                             key={nextStatus}
                             type="button"
                             onClick={() => handleTransitionStatus(nextStatus)}
-                            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                            className={`inline-flex min-h-11 items-center rounded-lg px-4 py-1.5 text-xs font-semibold transition sm:min-h-0 sm:px-3 ${
                               isTerminal
                                 ? "border border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100"
                                 : "bg-emerald-800 text-white hover:bg-emerald-700"
@@ -566,14 +566,14 @@ export default function OrdersPage() {
                         onClick={() =>
                           handleTransitionStatus(pendingTerminalStatus)
                         }
-                        className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-800"
+                        className="inline-flex min-h-11 items-center rounded-lg bg-rose-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-rose-800 sm:min-h-0 sm:px-3"
                       >
                         Confirm {pendingTerminalStatus}
                       </button>
                       <button
                         type="button"
                         onClick={() => setPendingTerminalStatus(null)}
-                        className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs text-stone-700"
+                        className="inline-flex min-h-11 items-center rounded-lg border border-stone-300 bg-white px-4 py-1.5 text-xs text-stone-700 sm:min-h-0 sm:px-3"
                       >
                         Cancel
                       </button>
@@ -813,7 +813,7 @@ export default function OrdersPage() {
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    className="rounded-lg bg-stone-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-stone-800"
+                    className="inline-flex min-h-11 items-center rounded-lg bg-stone-900 px-5 py-2 text-xs font-semibold text-white hover:bg-stone-800 sm:min-h-0"
                   >
                     Save Payment &amp; Delivery Details
                   </button>

@@ -165,7 +165,8 @@ function ConfirmationContent() {
           </div>
         </div>
 
-        <table className="mt-4 min-w-full divide-y divide-stone-200 text-xs">
+        <div className="mt-4 overflow-x-auto">
+          <table className="min-w-full divide-y divide-stone-200 text-xs">
           <thead className="text-left font-semibold uppercase text-stone-500">
             <tr>
               <th className="py-2">Item</th>
@@ -192,7 +193,8 @@ function ConfirmationContent() {
               </tr>
             ))}
           </tbody>
-        </table>
+          </table>
+        </div>
 
         <div className="mt-4 space-y-1 border-t border-stone-200 pt-3 text-xs">
           <div className="flex justify-between text-stone-600">

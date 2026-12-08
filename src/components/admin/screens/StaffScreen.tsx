@@ -124,7 +124,7 @@ export default function StaffAccessPage() {
                           role: e.target.value as AdminRole,
                         })
                       }
-                      className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium"
+                      className="max-sm:min-h-11 rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium"
                     >
                       {ALL_ROLES.map((r) => (
                         <option key={r} value={r}>
@@ -142,7 +142,7 @@ export default function StaffAccessPage() {
                             user.status === "active" ? "suspended" : "active",
                         })
                       }
-                      className="inline-flex items-center gap-1.5"
+                      className="inline-flex min-h-11 items-center gap-1.5 sm:min-h-0"
                     >
                       <Badge
                         tone={user.status === "active" ? "emerald" : "rose"}

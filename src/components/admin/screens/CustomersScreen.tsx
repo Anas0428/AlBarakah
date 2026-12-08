@@ -238,7 +238,7 @@ export default function CustomersPage() {
                     <button
                       type="button"
                       onClick={() => openDetail(customer.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                      className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-stone-200 bg-white px-3 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100 sm:min-h-0 sm:px-2.5"
                     >
                       <Eye className="h-3.5 w-3.5" />
                       View Profile
@@ -350,7 +350,7 @@ export default function CustomersPage() {
                   <button
                     type="submit"
                     disabled={savingNotes}
-                    className="rounded-lg bg-emerald-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                    className="inline-flex min-h-11 items-center rounded-lg bg-emerald-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 sm:min-h-0"
                   >
                     {savingNotes ? "Saving..." : "Save Notes"}
                   </button>

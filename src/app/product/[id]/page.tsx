@@ -355,7 +355,7 @@ export default function ProductDetailPage() {
                 disabled={!isAvailable || quantity <= 1}
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                 aria-label="Decrease quantity"
-                className="p-2.5 text-stone-700 hover:bg-stone-100 disabled:opacity-40"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center p-2.5 text-stone-700 hover:bg-stone-100 disabled:opacity-40 sm:min-h-0 sm:min-w-0"
               >
                 <Minus className="h-4 w-4" />
               </button>
@@ -370,7 +370,7 @@ export default function ProductDetailPage() {
                 disabled={!isAvailable || quantity >= maxStock}
                 onClick={() => setQuantity((q) => Math.min(maxStock, q + 1))}
                 aria-label="Increase quantity"
-                className="p-2.5 text-stone-700 hover:bg-stone-100 disabled:opacity-40"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center p-2.5 text-stone-700 hover:bg-stone-100 disabled:opacity-40 sm:min-h-0 sm:min-w-0"
               >
                 <Plus className="h-4 w-4" />
               </button>

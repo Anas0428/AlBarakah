@@ -91,7 +91,7 @@ export function StoreShell({ children }: { children: React.ReactNode }) {
                 <span className="block text-base font-semibold tracking-tight text-stone-900">
                   Albarakah Textile
                 </span>
-                <span className="block text-[11px] tracking-wide text-stone-500">
+                <span className="hidden text-[11px] tracking-wide text-stone-500 sm:block">
                   Fine Pakistani Apparel &amp; Weaves
                 </span>
               </div>

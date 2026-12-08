@@ -156,7 +156,7 @@ export default function StoreCartPage() {
                       updateQuantity(item.variantId, item.quantity - 1)
                     }
                     aria-label={`Decrease quantity of ${item.productName}`}
-                    className="p-2 text-stone-600 hover:bg-stone-100"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center p-2 text-stone-600 hover:bg-stone-100 sm:min-h-0 sm:min-w-0"
                   >
                     <Minus className="h-3.5 w-3.5" />
                   </button>
@@ -170,7 +170,7 @@ export default function StoreCartPage() {
                       updateQuantity(item.variantId, item.quantity + 1)
                     }
                     aria-label={`Increase quantity of ${item.productName}`}
-                    className="p-2 text-stone-600 hover:bg-stone-100 disabled:opacity-40"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center p-2 text-stone-600 hover:bg-stone-100 disabled:opacity-40 sm:min-h-0 sm:min-w-0"
                   >
                     <Plus className="h-3.5 w-3.5" />
                   </button>
@@ -184,7 +184,7 @@ export default function StoreCartPage() {
                   type="button"
                   onClick={() => removeItem(item.variantId)}
                   aria-label={`Remove ${item.productName} from cart`}
-                  className="rounded-lg p-1.5 text-stone-400 hover:bg-rose-50 hover:text-rose-700"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg p-1.5 text-stone-400 hover:bg-rose-50 hover:text-rose-700 sm:min-h-0 sm:min-w-0"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>

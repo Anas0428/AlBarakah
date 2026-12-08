@@ -138,7 +138,7 @@ export default function DashboardScreen() {
             <button
               type="button"
               onClick={handleExportSalesCsv}
-              className="inline-flex items-center gap-2 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-800 shadow-2xs transition hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-emerald-700"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-800 shadow-2xs transition hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-emerald-700 sm:min-h-0"
             >
               <Download className="h-4 w-4 text-emerald-700" />
               Export Sales CSV
@@ -259,7 +259,7 @@ export default function DashboardScreen() {
 
       {/* Order Status Breakdown + Sales Trend Chart */}
       <div className="grid gap-6 lg:grid-cols-5">
-        <Card className="p-5 lg:col-span-3">
+        <Card className="min-w-0 p-5 lg:col-span-3">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold text-stone-900">
@@ -309,7 +309,7 @@ export default function DashboardScreen() {
           </div>
         </Card>
 
-        <Card className="p-5 lg:col-span-2">
+        <Card className="min-w-0 p-5 lg:col-span-2">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-base font-semibold text-stone-900">
@@ -352,7 +352,7 @@ export default function DashboardScreen() {
 
       {/* Top Products + Category Breakdown */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="p-5">
+        <Card className="min-w-0 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold text-stone-900">
@@ -421,7 +421,7 @@ export default function DashboardScreen() {
           )}
         </Card>
 
-        <Card className="p-5">
+        <Card className="min-w-0 p-5">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-base font-semibold text-stone-900">
@@ -471,7 +471,7 @@ export default function DashboardScreen() {
 
       {/* Low-Stock Alerts & Recent Activity */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="p-5">
+        <Card className="min-w-0 p-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 text-amber-600" />
@@ -527,7 +527,7 @@ export default function DashboardScreen() {
           </div>
         </Card>
 
-        <Card className="p-5">
+        <Card className="min-w-0 p-5">
           <h2 className="text-base font-semibold text-stone-900">
             Recent Activity
           </h2>

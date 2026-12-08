@@ -10,3 +10,13 @@
     background: #ffffff !important;
   }
 }
+
+/* On phones, keep form controls at 16px so iOS Safari doesn't auto-zoom
+   on focus, and exclude non-text controls. */
+@media (max-width: 640px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}

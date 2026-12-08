@@ -231,7 +231,7 @@ export default function InventoryPage() {
               <button
                 type="button"
                 onClick={handleExportInventoryCsv}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-800 hover:bg-stone-50"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-800 hover:bg-stone-50 sm:min-h-0"
               >
                 <Download className="h-4 w-4 text-emerald-700" />
                 Export Stock CSV
@@ -241,7 +241,7 @@ export default function InventoryPage() {
               <button
                 type="button"
                 onClick={() => openMovementModal(variants[0])}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 sm:min-h-0"
               >
                 <ArrowDownUp className="h-4 w-4" />
                 Record Stock Movement
@@ -300,7 +300,7 @@ export default function InventoryPage() {
               setActiveTab("levels");
               setStockFilter("low_stock");
             }}
-            className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 font-medium text-amber-900 hover:bg-amber-100"
+            className="inline-flex min-h-11 items-center rounded-lg border border-amber-300 bg-white px-3 py-1 font-medium text-amber-900 hover:bg-amber-100 sm:min-h-0"
           >
             Filter Low Stock
           </button>
@@ -426,7 +426,7 @@ export default function InventoryPage() {
                             setThresholdValue(String(variant.lowStockThreshold));
                             setThresholdModalOpen(true);
                           }}
-                          className="ml-2 text-emerald-800 hover:underline"
+                          className="ml-2 inline-flex min-h-11 items-center text-emerald-800 hover:underline sm:min-h-0"
                         >
                           Edit
                         </button>
@@ -446,7 +446,7 @@ export default function InventoryPage() {
                         <button
                           type="button"
                           onClick={() => openMovementModal(variant)}
-                          className="rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                          className="inline-flex min-h-11 items-center rounded-lg border border-stone-200 bg-white px-3 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100 sm:min-h-0 sm:px-2.5"
                         >
                           Adjust Stock
                         </button>
@@ -636,14 +636,14 @@ export default function InventoryPage() {
             <button
               type="button"
               onClick={() => setMoveModalOpen(false)}
-              className="rounded-lg border border-stone-300 px-4 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50"
+              className="inline-flex min-h-11 items-center rounded-lg border border-stone-300 px-4 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50 sm:min-h-0"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={savingMovement}
-              className="rounded-lg bg-emerald-800 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+              className="inline-flex min-h-11 items-center rounded-lg bg-emerald-800 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 sm:min-h-0"
             >
               {savingMovement ? "Saving..." : "Record Movement"}
             </button>
@@ -685,13 +685,13 @@ export default function InventoryPage() {
             <button
               type="button"
               onClick={() => setThresholdModalOpen(false)}
-              className="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium text-stone-700"
+              className="inline-flex min-h-11 items-center rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium text-stone-700 sm:min-h-0"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="rounded-lg bg-emerald-800 px-3 py-1.5 text-xs font-semibold text-white"
+              className="inline-flex min-h-11 items-center rounded-lg bg-emerald-800 px-3 py-1.5 text-xs font-semibold text-white sm:min-h-0"
             >
               Save Threshold
             </button>
