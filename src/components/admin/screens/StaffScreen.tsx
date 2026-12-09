@@ -23,20 +23,20 @@ const PERMISSION_ROWS: Array<{ label: string; permission: Permission }> = [
   { label: "View Catalog & Categories", permission: "catalog:view" },
   { label: "Create & Edit Products", permission: "catalog:write" },
   { label: "Publish & Archive Products", permission: "catalog:publish_archive" },
-  { label: "View Variant Inventory", permission: "inventory:view" },
+  { label: "View Fabric Inventory", permission: "inventory:view" },
   { label: "Record Stock Movements", permission: "inventory:adjust" },
   { label: "Configure Low-Stock Thresholds", permission: "inventory:thresholds" },
   { label: "View All Orders", permission: "orders:view_all" },
-  { label: "View Assigned Orders Only", permission: "orders:view_assigned" },
+  { label: "Approve Orders (Confirm)", permission: "orders:approve" },
   { label: "Update Order Status & Tracking", permission: "orders:update_status" },
   { label: "Export Orders CSV", permission: "orders:export" },
-  { label: "View Full Customer PII", permission: "customers:view_full" },
-  { label: "View Masked Customer Info", permission: "customers:view_limited" },
+  { label: "View Full Customer Info", permission: "customers:view_full" },
   { label: "Edit Customer Notes", permission: "customers:write_notes" },
   { label: "View Promotions & Content", permission: "promotions:view" },
   { label: "Edit Promotions & Policies", permission: "promotions:write" },
   { label: "Export Sales & Inventory Reports", permission: "reports:export" },
-  { label: "Manage Staff Accounts & Settings", permission: "staff:manage" },
+  { label: "Manage Staff Accounts", permission: "staff:manage" },
+  { label: "Manage Store Settings", permission: "settings:manage" },
 ];
 
 export default function StaffAccessPage() {
@@ -84,7 +84,7 @@ export default function StaffAccessPage() {
     <div className="space-y-6">
       <PageHeader
         title="Staff & Role-Based Access"
-        description="Owner-only overview of admin user accounts, account status, and the four-role permission matrix."
+        description="Super Admin-only overview of staff accounts, account status, and the two-role permission matrix."
       />
 
       {/* Staff Accounts */}
@@ -94,7 +94,7 @@ export default function StaffAccessPage() {
             Admin User Accounts
           </h2>
           <p className="text-xs text-stone-500">
-            Mock admin accounts aligned with Section 5 of the Albarakah Textile project plan.
+            Staff accounts are limited to Super Admin and Manager roles.
           </p>
         </div>
         <div className="overflow-x-auto">

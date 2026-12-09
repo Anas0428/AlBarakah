@@ -15,7 +15,7 @@ import { ROLE_DEFINITIONS } from "@/lib/permissions";
 import {
   inventoryService,
   MovementHistoryRow,
-  VariantInventoryRow,
+  ProductInventoryRow,
 } from "@/services/inventoryService";
 import { InventoryMovementReason } from "@/types/domain";
 import {
@@ -30,7 +30,6 @@ import {
 const MANUAL_MOVEMENT_REASONS: InventoryMovementReason[] = [
   "Stock Received",
   "Manual Adjustment",
-  "Return",
   "Damaged",
 ];
 
@@ -39,7 +38,7 @@ export default function InventoryPage() {
     useAdminAuth();
 
   const [activeTab, setActiveTab] = useState<"levels" | "history">("levels");
-  const [variants, setVariants] = useState<VariantInventoryRow[]>([]);
+  const [products, setProducts] = useState<ProductInventoryRow[]>([]);
   const [movements, setMovements] = useState<MovementHistoryRow[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [stockFilter, setStockFilter] = useState<
@@ -48,29 +47,29 @@ export default function InventoryPage() {
 
   // Record Movement Modal
   const [moveModalOpen, setMoveModalOpen] = useState(false);
-  const [selectedVariant, setSelectedVariant] =
-    useState<VariantInventoryRow | null>(null);
+  const [selectedProduct, setSelectedProduct] =
+    useState<ProductInventoryRow | null>(null);
   const [reason, setReason] =
     useState<InventoryMovementReason>("Stock Received");
   const [quantityInput, setQuantityInput] = useState("10");
   const [moveNote, setMoveNote] = useState("");
   const [savingMovement, setSavingMovement] = useState(false);
 
-  // Threshold Modal
+  // Threshold Modal (percentage of total meters)
   const [thresholdModalOpen, setThresholdModalOpen] = useState(false);
-  const [thresholdVariant, setThresholdVariant] =
-    useState<VariantInventoryRow | null>(null);
-  const [thresholdValue, setThresholdValue] = useState("5");
+  const [thresholdProduct, setThresholdProduct] =
+    useState<ProductInventoryRow | null>(null);
+  const [thresholdValue, setThresholdValue] = useState("10");
 
   useEffect(() => {
     if (!can("inventory:view")) return;
     let active = true;
     Promise.all([
-      inventoryService.listVariantInventory(),
+      inventoryService.listProductInventory(),
       inventoryService.listMovementHistory(),
-    ]).then(([vRows, mRows]) => {
+    ]).then(([pRows, mRows]) => {
       if (!active) return;
-      setVariants(vRows);
+      setProducts(pRows);
       setMovements(mRows);
     });
     return () => {
@@ -90,24 +89,23 @@ export default function InventoryPage() {
   const canAdjust = can("inventory:adjust");
   const canEditThresholds = can("inventory:thresholds");
 
-  const lowStockCount = variants.filter(
-    (v) => v.stockState === "low_stock"
+  const lowStockCount = products.filter(
+    (p) => p.stockState === "low_stock"
   ).length;
-  const outOfStockCount = variants.filter(
-    (v) => v.stockState === "out_of_stock"
+  const outOfStockCount = products.filter(
+    (p) => p.stockState === "out_of_stock"
   ).length;
-  const totalUnits = variants.reduce((s, v) => s + v.availableQuantity, 0);
+  const totalMeters = products.reduce((s, p) => s + p.stockMeters, 0);
 
-  const filteredVariants = variants.filter((v) => {
+  const filteredProducts = products.filter((p) => {
     const q = searchQuery.trim().toLowerCase();
     const matchesSearch =
       !q ||
-      v.productName.toLowerCase().includes(q) ||
-      v.sku.toLowerCase().includes(q) ||
-      v.color.toLowerCase().includes(q) ||
-      v.size.toLowerCase().includes(q);
+      p.name.toLowerCase().includes(q) ||
+      p.sku.toLowerCase().includes(q) ||
+      p.colors.some((c) => c.name.toLowerCase().includes(q));
     const matchesState =
-      stockFilter === "all" || v.stockState === stockFilter;
+      stockFilter === "all" || p.stockState === stockFilter;
     return matchesSearch && matchesState;
   });
 
@@ -116,14 +114,14 @@ export default function InventoryPage() {
     if (!q) return true;
     return (
       m.productName.toLowerCase().includes(q) ||
-      m.variantSku.toLowerCase().includes(q) ||
+      m.productSku.toLowerCase().includes(q) ||
       m.reason.toLowerCase().includes(q) ||
       m.actorName.toLowerCase().includes(q)
     );
   });
 
-  const openMovementModal = (variant: VariantInventoryRow) => {
-    setSelectedVariant(variant);
+  const openMovementModal = (product: ProductInventoryRow) => {
+    setSelectedProduct(product);
     setReason("Stock Received");
     setQuantityInput("10");
     setMoveNote("");
@@ -132,18 +130,18 @@ export default function InventoryPage() {
 
   const handleRecordMovement = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedVariant) return;
+    if (!selectedProduct) return;
 
     const rawQty = Number(quantityInput);
     if (!Number.isFinite(rawQty) || rawQty === 0) {
-      notify("Enter a non-zero quantity.", "error");
+      notify("Enter a non-zero meter amount.", "error");
       return;
     }
 
-    // For Damaged, ensure negative delta; for Stock Received / Return, positive;
-    // Manual Adjustment accepts signed integers as entered.
-    let delta = Math.trunc(rawQty);
-    if (reason === "Stock Received" || reason === "Return") {
+    // For Damaged, ensure negative delta; for Stock Received, positive;
+    // Manual Adjustment accepts signed values as entered.
+    let delta = rawQty;
+    if (reason === "Stock Received") {
       delta = Math.abs(delta);
     } else if (reason === "Damaged") {
       delta = -Math.abs(delta);
@@ -152,17 +150,15 @@ export default function InventoryPage() {
     setSavingMovement(true);
     try {
       await inventoryService.recordMovement({
-        variantId: selectedVariant.id,
+        productId: selectedProduct.id,
         quantityChange: delta,
         reason,
-        actorId: currentUser?.id ?? "",
-        actorName: currentUser?.name ?? "",
         note: moveNote,
       });
       setMoveModalOpen(false);
       bumpDataVersion();
       notify(
-        `Recorded ${delta > 0 ? `+${delta}` : delta} units on ${selectedVariant.sku} (${reason}).`
+        `Recorded ${delta > 0 ? `+${delta}` : delta}m on ${selectedProduct.sku} (${reason}).`
       );
     } catch (err) {
       notify(
@@ -176,15 +172,22 @@ export default function InventoryPage() {
 
   const handleSaveThreshold = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!thresholdVariant) return;
+    if (!thresholdProduct) return;
+    const percent = Number(thresholdValue);
+    if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+      notify("Threshold must be between 0 and 100 percent.", "error");
+      return;
+    }
     try {
       await inventoryService.updateLowStockThreshold(
-        thresholdVariant.id,
-        Number(thresholdValue)
+        thresholdProduct.id,
+        percent
       );
       setThresholdModalOpen(false);
       bumpDataVersion();
-      notify(`Updated low-stock threshold for ${thresholdVariant.sku}.`);
+      notify(
+        `Updated low-stock threshold for ${thresholdProduct.sku} to ${percent}%.`
+      );
     } catch (err) {
       notify(
         err instanceof Error ? err.message : "Failed to update threshold.",
@@ -195,36 +198,36 @@ export default function InventoryPage() {
 
   const handleExportInventoryCsv = () => {
     exportToCsv(
-      "albarakah-variant-inventory.csv",
+      "albarakah-fabric-inventory.csv",
       [
-        "Variant SKU",
+        "Product SKU",
         "Product",
         "Category",
-        "Size",
-        "Color",
-        "Available Qty",
-        "Low-Stock Threshold",
+        "Colors",
+        "Waistcoat Option",
+        "Stock (meters)",
+        "Low-Stock Threshold (%)",
         "Stock Status",
       ],
-      filteredVariants.map((v) => [
-        v.sku,
-        v.productName,
-        v.categoryName,
-        v.size,
-        v.color,
-        v.availableQuantity,
-        v.lowStockThreshold,
-        v.stockState,
+      filteredProducts.map((p) => [
+        p.sku,
+        p.name,
+        p.categoryName,
+        p.colors.map((c) => c.name).join("; "),
+        p.waistcoatEnabled ? "Yes" : "No",
+        p.stockMeters,
+        p.lowStockThresholdPercent,
+        p.stockState,
       ])
     );
-    notify("Variant inventory exported to CSV.");
+    notify("Fabric inventory exported to CSV.");
   };
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Variant Inventory"
-        description="Track stock by size and color variant, configure low-stock alerts, and audit every stock movement."
+        title="Fabric Inventory"
+        description="Track stock in meters per product, configure percentage low-stock alerts, and audit every stock movement."
         actions={
           <div className="flex flex-wrap gap-2">
             {can("reports:export") ? (
@@ -237,10 +240,10 @@ export default function InventoryPage() {
                 Export Stock CSV
               </button>
             ) : null}
-            {canAdjust && variants.length > 0 ? (
+            {canAdjust && products.length > 0 ? (
               <button
                 type="button"
-                onClick={() => openMovementModal(variants[0])}
+                onClick={() => openMovementModal(products[0])}
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 sm:min-h-0"
               >
                 <ArrowDownUp className="h-4 w-4" />
@@ -254,28 +257,28 @@ export default function InventoryPage() {
       {/* Summary KPIs */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
-          label="Tracked Variants"
-          value={variants.length}
-          subtext="Individual SKU + size + color units"
+          label="Tracked Products"
+          value={products.length}
+          subtext="Fabric products with meter stock"
           icon={<Package className="h-4 w-4 text-stone-500" />}
         />
         <StatCard
-          label="Total Units on Hand"
-          value={totalUnits}
-          subtext="Across active & draft products"
+          label="Total Meters on Hand"
+          value={`${totalMeters}m`}
+          subtext="Across all products"
           tone="success"
         />
         <StatCard
           label="Low-Stock Alerts"
           value={lowStockCount}
-          subtext="At or below variant threshold"
+          subtext="Below percentage threshold"
           icon={<AlertTriangle className="h-4 w-4 text-amber-600" />}
           tone={lowStockCount > 0 ? "warning" : "default"}
         />
         <StatCard
           label="Out of Stock"
           value={outOfStockCount}
-          subtext="Variants unavailable on storefront"
+          subtext="Products unavailable on storefront"
           tone={outOfStockCount > 0 ? "warning" : "default"}
         />
       </div>
@@ -290,7 +293,7 @@ export default function InventoryPage() {
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
             <span>
               <strong>{outOfStockCount} out-of-stock</strong> and{" "}
-              <strong>{lowStockCount} low-stock</strong> variants require
+              <strong>{lowStockCount} low-stock</strong> products require
               restock attention.
             </span>
           </div>
@@ -321,7 +324,7 @@ export default function InventoryPage() {
                 : "text-stone-600 hover:bg-stone-100"
             }`}
           >
-            Stock by Variant ({variants.length})
+            Stock by Product ({products.length})
           </button>
           <button
             type="button"
@@ -344,10 +347,10 @@ export default function InventoryPage() {
             <Search className="pointer-events-none absolute left-3 top-2 h-4 w-4 text-stone-400" />
             <input
               type="search"
-              aria-label="Search variants or movement history"
+              aria-label="Search products or movement history"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search SKU, product, staff..."
+              placeholder="Search SKU, product, color, staff..."
               className="rounded-lg border border-stone-300 bg-white py-1.5 pl-9 pr-3 text-xs sm:w-56"
             />
           </div>
@@ -381,49 +384,58 @@ export default function InventoryPage() {
             <table className="min-w-full divide-y divide-stone-200 text-sm">
               <thead className="bg-stone-50 text-left text-xs font-semibold uppercase tracking-wider text-stone-500">
                 <tr>
-                  <th className="px-4 py-3">Variant SKU</th>
+                  <th className="px-4 py-3">Product SKU</th>
                   <th className="px-4 py-3">Product</th>
-                  <th className="px-4 py-3">Size / Color</th>
-                  <th className="px-4 py-3">Available</th>
-                  <th className="px-4 py-3">Low Threshold</th>
+                  <th className="px-4 py-3">Colors</th>
+                  <th className="px-4 py-3">Stock (m)</th>
+                  <th className="px-4 py-3">Low-Stock Alert</th>
                   <th className="px-4 py-3">State</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100 bg-white">
-                {filteredVariants.map((variant) => (
-                  <tr key={variant.id} className="hover:bg-stone-50/70">
+                {filteredProducts.map((product) => (
+                  <tr key={product.id} className="hover:bg-stone-50/70">
                     <td className="px-4 py-3 font-mono text-xs font-medium text-stone-800">
-                      {variant.sku}
+                      {product.sku}
                     </td>
                     <td className="px-4 py-3">
                       <div className="font-medium text-stone-900">
-                        {variant.productName}
+                        {product.name}
                       </div>
                       <div className="text-xs text-stone-500">
-                        {variant.categoryName}
+                        {product.categoryName}
+                        {product.waistcoatEnabled ? " · +waistcoat" : ""}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-xs text-stone-700">
-                      <span className="inline-flex items-center gap-1.5">
-                        <span
-                          className="inline-block h-3 w-3 rounded-full border border-stone-300"
-                          style={{ backgroundColor: variant.colorHex || "#64748b" }}
-                        />
-                        {variant.size} / {variant.color}
-                      </span>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-1">
+                        {product.colors.slice(0, 4).map((c) => (
+                          <span
+                            key={c.id}
+                            title={`${c.name} ${c.hex}`}
+                            className="h-3.5 w-3.5 rounded-full border border-stone-300"
+                            style={{ backgroundColor: c.hex }}
+                          />
+                        ))}
+                        <span className="text-[10px] text-stone-500">
+                          {product.colors.length} color(s)
+                        </span>
+                      </div>
                     </td>
                     <td className="px-4 py-3 font-semibold tabular-nums text-stone-900">
-                      {variant.availableQuantity}
+                      {product.stockMeters}m
                     </td>
                     <td className="px-4 py-3 text-xs tabular-nums text-stone-600">
-                      {variant.lowStockThreshold} units
+                      {product.lowStockThresholdPercent}%
                       {canEditThresholds ? (
                         <button
                           type="button"
                           onClick={() => {
-                            setThresholdVariant(variant);
-                            setThresholdValue(String(variant.lowStockThreshold));
+                            setThresholdProduct(product);
+                            setThresholdValue(
+                              String(product.lowStockThresholdPercent)
+                            );
                             setThresholdModalOpen(true);
                           }}
                           className="ml-2 inline-flex min-h-11 items-center text-emerald-800 hover:underline sm:min-h-0"
@@ -433,9 +445,9 @@ export default function InventoryPage() {
                       ) : null}
                     </td>
                     <td className="px-4 py-3">
-                      {variant.stockState === "out_of_stock" ? (
+                      {product.stockState === "out_of_stock" ? (
                         <Badge tone="rose">Out of Stock</Badge>
-                      ) : variant.stockState === "low_stock" ? (
+                      ) : product.stockState === "low_stock" ? (
                         <Badge tone="amber">Low Stock</Badge>
                       ) : (
                         <Badge tone="emerald">In Stock</Badge>
@@ -445,7 +457,7 @@ export default function InventoryPage() {
                       {canAdjust ? (
                         <button
                           type="button"
-                          onClick={() => openMovementModal(variant)}
+                          onClick={() => openMovementModal(product)}
                           className="inline-flex min-h-11 items-center rounded-lg border border-stone-200 bg-white px-3 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100 sm:min-h-0 sm:px-2.5"
                         >
                           Adjust Stock
@@ -459,6 +471,13 @@ export default function InventoryPage() {
               </tbody>
             </table>
           </div>
+          {filteredProducts.length === 0 ? (
+            <p className="p-8 text-center text-sm text-stone-500">
+              {products.length === 0
+                ? "No products yet. Create products in the Catalog to start tracking fabric stock."
+                : "No products match your filters."}
+            </p>
+          ) : null}
         </Card>
       ) : (
         <Card className="overflow-hidden">
@@ -467,8 +486,8 @@ export default function InventoryPage() {
               <thead className="bg-stone-50 text-left text-xs font-semibold uppercase tracking-wider text-stone-500">
                 <tr>
                   <th className="px-4 py-3">Date &amp; Time</th>
-                  <th className="px-4 py-3">Variant &amp; Product</th>
-                  <th className="px-4 py-3">Qty Change</th>
+                  <th className="px-4 py-3">Product</th>
+                  <th className="px-4 py-3">Meter Change</th>
                   <th className="px-4 py-3">Reason</th>
                   <th className="px-4 py-3">Staff Member</th>
                   <th className="px-4 py-3">Notes</th>
@@ -482,10 +501,10 @@ export default function InventoryPage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="font-mono text-xs font-medium text-stone-800">
-                        {mov.variantSku}
+                        {mov.productSku}
                       </div>
                       <div className="text-xs text-stone-500">
-                        {mov.productName} ({mov.variantLabel})
+                        {mov.productName}
                       </div>
                     </td>
                     <td className="px-4 py-3 tabular-nums">
@@ -497,8 +516,8 @@ export default function InventoryPage() {
                         }`}
                       >
                         {mov.quantityChange > 0
-                          ? `+${mov.quantityChange}`
-                          : mov.quantityChange}
+                          ? `+${mov.quantityChange}m`
+                          : `${mov.quantityChange}m`}
                       </span>
                     </td>
                     <td className="px-4 py-3">
@@ -527,6 +546,11 @@ export default function InventoryPage() {
               </tbody>
             </table>
           </div>
+          {filteredMovements.length === 0 ? (
+            <p className="p-8 text-center text-sm text-stone-500">
+              No stock movements recorded yet.
+            </p>
+          ) : null}
         </Card>
       )}
 
@@ -535,30 +559,29 @@ export default function InventoryPage() {
         open={moveModalOpen}
         onClose={() => setMoveModalOpen(false)}
         title="Record Inventory Movement"
-        subtitle="All stock changes are logged with quantity, reason, staff member, and timestamp."
+        subtitle="All stock changes are logged in meters with reason, staff member, and timestamp."
         maxWidthClass="max-w-lg"
       >
         <form onSubmit={handleRecordMovement} className="space-y-4">
           <div>
             <label
-              htmlFor="mov-variant"
+              htmlFor="mov-product"
               className="block text-xs font-medium text-stone-700"
             >
-              Product Variant *
+              Product *
             </label>
             <select
-              id="mov-variant"
-              value={selectedVariant?.id ?? ""}
+              id="mov-product"
+              value={selectedProduct?.id ?? ""}
               onChange={(e) => {
-                const found = variants.find((v) => v.id === e.target.value);
-                if (found) setSelectedVariant(found);
+                const found = products.find((p) => p.id === e.target.value);
+                if (found) setSelectedProduct(found);
               }}
               className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
             >
-              {variants.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.sku} — {v.productName} ({v.size}/{v.color}) [Avail:{" "}
-                  {v.availableQuantity}]
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.sku} — {p.name} [Avail: {p.stockMeters}m]
                 </option>
               ))}
             </select>
@@ -594,14 +617,15 @@ export default function InventoryPage() {
                 className="block text-xs font-medium text-stone-700"
               >
                 {reason === "Manual Adjustment"
-                  ? "Quantity Change (+/-) *"
+                  ? "Meter Change (+/-) *"
                   : reason === "Damaged"
-                    ? "Units Damaged (deducted) *"
-                    : "Units Added *"}
+                    ? "Meters Damaged (deducted) *"
+                    : "Meters Received *"}
               </label>
               <input
                 id="mov-qty"
                 type="number"
+                step={0.5}
                 required
                 value={quantityInput}
                 onChange={(e) => setQuantityInput(e.target.value)}
@@ -629,7 +653,9 @@ export default function InventoryPage() {
 
           <div className="rounded-lg bg-stone-50 px-3 py-2 text-xs text-stone-600">
             Recorded by:{" "}
-            <strong className="text-stone-900">{currentUser?.name ?? "Staff"}</strong>
+            <strong className="text-stone-900">
+              {currentUser?.name ?? "Staff"}
+            </strong>
           </div>
 
           <div className="flex justify-end gap-2 border-t border-stone-200 pt-3">
@@ -657,8 +683,8 @@ export default function InventoryPage() {
         onClose={() => setThresholdModalOpen(false)}
         title="Configure Low-Stock Threshold"
         subtitle={
-          thresholdVariant
-            ? `${thresholdVariant.sku} — ${thresholdVariant.productName}`
+          thresholdProduct
+            ? `${thresholdProduct.sku} — ${thresholdProduct.name}`
             : undefined
         }
         maxWidthClass="max-w-sm"
@@ -669,17 +695,34 @@ export default function InventoryPage() {
               htmlFor="threshold-input"
               className="block text-xs font-medium text-stone-700"
             >
-              Alert when available quantity is at or below:
+              Alert when remaining stock falls to this percentage of total
+              meters:
             </label>
             <input
               id="threshold-input"
               type="number"
               min={0}
+              max={100}
               required
               value={thresholdValue}
               onChange={(e) => setThresholdValue(e.target.value)}
               className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
             />
+            {thresholdProduct ? (
+              <p className="mt-1 text-[11px] text-stone-500">
+                Currently alerts at ≤{" "}
+                {Math.round(
+                  ((thresholdProduct.stockTotalMeters ||
+                    thresholdProduct.stockMeters) *
+                    thresholdProduct.lowStockThresholdPercent) /
+                    100
+                )}
+                m ({thresholdProduct.lowStockThresholdPercent}% of{" "}
+                {thresholdProduct.stockTotalMeters ||
+                  thresholdProduct.stockMeters}
+                m).
+              </p>
+            ) : null}
           </div>
           <div className="flex justify-end gap-2">
             <button

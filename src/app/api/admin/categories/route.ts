@@ -53,6 +53,9 @@ export async function POST(req: NextRequest) {
           description: (input.description ?? "").trim(),
           displayOrder: Number(input.displayOrder) || 1,
           kind: input.kind,
+          seasons: Array.isArray(input.seasons)
+            ? input.seasons.map((s) => String(s).trim()).filter(Boolean)
+            : [],
         };
         return db.categories[idx];
       }
@@ -64,6 +67,9 @@ export async function POST(req: NextRequest) {
         description: (input.description ?? "").trim(),
         displayOrder: Number(input.displayOrder) || 1,
         kind: input.kind,
+        seasons: Array.isArray(input.seasons)
+          ? input.seasons.map((s) => String(s).trim()).filter(Boolean)
+          : [],
       };
       db.categories.push(created);
       return created;

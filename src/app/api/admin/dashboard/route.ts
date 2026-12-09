@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/server/auth";
 import { readDbSnapshot } from "@/server/db";
 import {
+  isProductLowStock,
+  productLowStockThresholdMeters,
+} from "@/server/queries";
+import {
   ActivityEvent,
   DateRangeFilter,
   DateRangePreset,
@@ -115,12 +119,19 @@ export async function GET(req: NextRequest) {
   const publishedProductCount = db.products.filter(
     (p) => p.status === "published"
   ).length;
-  const outOfStockVariantCount = db.variants.filter(
-    (v) => v.availableQuantity <= 0
+  const outOfStockProductCount = db.products.filter(
+    (p) => p.stockMeters <= 0
   ).length;
-  const lowStockVariantCount = db.variants.filter(
-    (v) => v.availableQuantity > 0 && v.availableQuantity <= v.lowStockThreshold
-  ).length;
+  const lowStockProducts = db.products
+    .filter((p) => isProductLowStock(p))
+    .map((p) => ({
+      productId: p.id,
+      sku: p.sku,
+      productName: p.name,
+      stockMeters: p.stockMeters,
+      thresholdMeters: productLowStockThresholdMeters(p),
+    }));
+  const lowStockProductCount = lowStockProducts.length;
 
   const qualifyingOrderIds = new Set(qualifyingOrders.map((o) => o.id));
   const productMap = new Map(db.products.map((p) => [p.id, p]));
@@ -217,14 +228,14 @@ export async function GET(req: NextRequest) {
     ];
   });
 
-  const varMap = new Map(db.variants.map((v) => [v.id, v]));
+  const prodMap = new Map(db.products.map((p) => [p.id, p]));
   const inventoryEvents: ActivityEvent[] = db.inventoryMovements.map((mov) => {
-    const variant = varMap.get(mov.variantId);
+    const product = prodMap.get(mov.productId);
     const sign = mov.quantityChange > 0 ? "+" : "";
     return {
       id: `act-inv-${mov.id}`,
       kind: "inventory",
-      title: `${variant?.sku ?? "Variant"} (${sign}${mov.quantityChange})`,
+      title: `${product?.sku ?? "Product"} (${sign}${mov.quantityChange}m)`,
       detail: `${mov.reason}${mov.note ? ` — ${mov.note}` : ""}`,
       actorName: mov.actorName,
       timestamp: mov.timestamp,
@@ -247,8 +258,9 @@ export async function GET(req: NextRequest) {
     orderValueByStatus,
     activeProductCount,
     publishedProductCount,
-    outOfStockVariantCount,
-    lowStockVariantCount,
+    outOfStockProductCount,
+    lowStockProductCount,
+    lowStockProducts,
     topProductsByUnits,
     topProductsByRevenue,
     salesTrend: Array.from(trendMap.values()),

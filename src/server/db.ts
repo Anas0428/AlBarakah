@@ -17,9 +17,9 @@ import {
   PaymentMethod,
   PaymentStatus,
   Product,
+  ProductColor,
   ProductImage,
   ProductStatus,
-  ProductVariant,
   Promotion,
   StoreBanner,
   StoreContent,
@@ -30,10 +30,13 @@ export interface PersistedAdminUser extends AdminUser {
   passwordHash: string;
 }
 
+/** Bump when the persisted shape changes; older snapshots are reseeded. */
+export const DB_SCHEMA_VERSION = 2;
+
 export interface PersistedDatabaseSnapshot {
+  schemaVersion?: number;
   categories: Category[];
   products: Product[];
-  variants: ProductVariant[];
   customers: Customer[];
   orders: Order[];
   orderItems: OrderItem[];
@@ -72,6 +75,7 @@ function buildInitialPersistedSnapshot(): PersistedDatabaseSnapshot {
   const base = createInitialMockData();
   const seedPassword = getDefaultSeedPassword();
   return {
+    schemaVersion: DB_SCHEMA_VERSION,
     ...base,
     adminUsers: base.adminUsers.map((u) => ({
       ...u,
@@ -120,6 +124,27 @@ async function ensurePgSchemaAndSeed(pool: Pool): Promise<void> {
     globalForStore.__albarakahPgReady = (async () => {
       const client = await pool.connect();
       try {
+        // Legacy schema (variant/size model) is incompatible — drop all tables
+        // so the store reseeds cleanly under the meter-based schema.
+        const regRes = await client.query<{ t: string | null }>(
+          "SELECT to_regclass('public.products') AS t"
+        );
+        if (regRes.rows[0]?.t) {
+          const colRes = await client.query<{ c: string }>(
+            `SELECT COUNT(*)::text AS c FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'products'
+               AND column_name = 'stock_meters'`
+          );
+          if (Number(colRes.rows[0]?.c ?? 0) === 0) {
+            await client.query(`
+              DROP TABLE IF EXISTS order_status_history,
+                order_items, orders, inventory_movements, product_variants,
+                products, categories, customers, admin_users,
+                promotions, store_content CASCADE;
+            `);
+          }
+        }
+
         await client.query(`
           CREATE TABLE IF NOT EXISTS categories (
             id TEXT PRIMARY KEY,
@@ -127,7 +152,8 @@ async function ensurePgSchemaAndSeed(pool: Pool): Promise<void> {
             slug TEXT NOT NULL UNIQUE,
             description TEXT NOT NULL DEFAULT '',
             display_order INTEGER NOT NULL DEFAULT 1,
-            kind TEXT NOT NULL CHECK(kind IN ('category', 'collection'))
+            kind TEXT NOT NULL CHECK(kind IN ('category', 'collection')),
+            seasons_json TEXT NOT NULL DEFAULT '[]'
           );
 
           CREATE TABLE IF NOT EXISTS products (
@@ -143,20 +169,13 @@ async function ensurePgSchemaAndSeed(pool: Pool): Promise<void> {
             visibility TEXT NOT NULL CHECK(visibility IN ('visible', 'hidden')),
             is_featured BOOLEAN NOT NULL DEFAULT FALSE,
             images_json TEXT NOT NULL DEFAULT '[]',
+            colors_json TEXT NOT NULL DEFAULT '[]',
+            waistcoat_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+            stock_meters DOUBLE PRECISION NOT NULL DEFAULT 0,
+            stock_total_meters DOUBLE PRECISION NOT NULL DEFAULT 0,
+            low_stock_threshold_percent DOUBLE PRECISION NOT NULL DEFAULT 10,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
-          );
-
-          CREATE TABLE IF NOT EXISTS product_variants (
-            id TEXT PRIMARY KEY,
-            product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
-            sku TEXT NOT NULL UNIQUE,
-            size TEXT NOT NULL,
-            color TEXT NOT NULL,
-            color_hex TEXT,
-            price_override DOUBLE PRECISION,
-            available_quantity INTEGER NOT NULL DEFAULT 0,
-            low_stock_threshold INTEGER NOT NULL DEFAULT 5
           );
 
           CREATE TABLE IF NOT EXISTS customers (
@@ -175,7 +194,7 @@ async function ensurePgSchemaAndSeed(pool: Pool): Promise<void> {
             name TEXT NOT NULL,
             email TEXT NOT NULL UNIQUE,
             password_hash TEXT NOT NULL,
-            role TEXT NOT NULL CHECK(role IN ('OWNER_SUPER_ADMIN', 'STORE_MANAGER', 'ORDER_STAFF', 'ANALYST_READ_ONLY')),
+            role TEXT NOT NULL CHECK(role IN ('SUPER_ADMIN', 'MANAGER')),
             status TEXT NOT NULL CHECK(status IN ('active', 'suspended')),
             last_active_at TEXT NOT NULL
           );
@@ -205,11 +224,14 @@ async function ensurePgSchemaAndSeed(pool: Pool): Promise<void> {
             id TEXT PRIMARY KEY,
             order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
             product_id TEXT NOT NULL REFERENCES products(id),
-            variant_id TEXT NOT NULL REFERENCES product_variants(id),
             product_name TEXT NOT NULL,
-            variant_label TEXT NOT NULL,
+            item_label TEXT NOT NULL,
             sku TEXT NOT NULL,
+            color_name TEXT,
+            color_hex TEXT,
+            purchase_option TEXT NOT NULL DEFAULT 'suit',
             quantity INTEGER NOT NULL,
+            meters DOUBLE PRECISION NOT NULL DEFAULT 0,
             unit_price DOUBLE PRECISION NOT NULL
           );
 
@@ -226,8 +248,8 @@ async function ensurePgSchemaAndSeed(pool: Pool): Promise<void> {
 
           CREATE TABLE IF NOT EXISTS inventory_movements (
             id TEXT PRIMARY KEY,
-            variant_id TEXT NOT NULL REFERENCES product_variants(id) ON DELETE CASCADE,
-            quantity_change INTEGER NOT NULL,
+            product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+            quantity_change DOUBLE PRECISION NOT NULL,
             reason TEXT NOT NULL,
             actor_id TEXT NOT NULL,
             actor_name TEXT NOT NULL,
@@ -289,7 +311,6 @@ async function readSnapshotFromPgClient(
   const [
     catRes,
     prodRes,
-    varRes,
     custRes,
     adminRes,
     orderRes,
@@ -301,7 +322,6 @@ async function readSnapshotFromPgClient(
   ] = await Promise.all([
     client.query("SELECT * FROM categories ORDER BY display_order ASC"),
     client.query("SELECT * FROM products ORDER BY updated_at DESC"),
-    client.query("SELECT * FROM product_variants"),
     client.query("SELECT * FROM customers"),
     client.query("SELECT * FROM admin_users"),
     client.query("SELECT * FROM orders ORDER BY created_at DESC"),
@@ -350,6 +370,7 @@ async function readSnapshotFromPgClient(
       description: String(r.description ?? ""),
       displayOrder: Number(r.display_order),
       kind: r.kind as Category["kind"],
+      seasons: JSON.parse(String(r.seasons_json ?? "[]")) as string[],
     })),
     products: prodRes.rows.map((r) => ({
       id: String(r.id),
@@ -367,22 +388,13 @@ async function readSnapshotFromPgClient(
       visibility: r.visibility as "visible" | "hidden",
       isFeatured: Boolean(r.is_featured),
       images: JSON.parse(String(r.images_json ?? "[]")) as ProductImage[],
+      colors: JSON.parse(String(r.colors_json ?? "[]")) as ProductColor[],
+      waistcoatEnabled: Boolean(r.waistcoat_enabled),
+      stockMeters: Number(r.stock_meters ?? 0),
+      stockTotalMeters: Number(r.stock_total_meters ?? 0),
+      lowStockThresholdPercent: Number(r.low_stock_threshold_percent ?? 10),
       createdAt: String(r.created_at),
       updatedAt: String(r.updated_at),
-    })),
-    variants: varRes.rows.map((r) => ({
-      id: String(r.id),
-      productId: String(r.product_id),
-      sku: String(r.sku),
-      size: String(r.size),
-      color: String(r.color),
-      colorHex: r.color_hex ? String(r.color_hex) : undefined,
-      priceOverride:
-        r.price_override !== null && r.price_override !== undefined
-          ? Number(r.price_override)
-          : undefined,
-      availableQuantity: Number(r.available_quantity),
-      lowStockThreshold: Number(r.low_stock_threshold),
     })),
     customers: custRes.rows.map((r) => ({
       id: String(r.id),
@@ -440,16 +452,21 @@ async function readSnapshotFromPgClient(
       id: String(r.id),
       orderId: String(r.order_id),
       productId: String(r.product_id),
-      variantId: String(r.variant_id),
       productName: String(r.product_name),
-      variantLabel: String(r.variant_label),
+      itemLabel: String(r.item_label),
       sku: String(r.sku),
+      colorName: r.color_name ? String(r.color_name) : undefined,
+      colorHex: r.color_hex ? String(r.color_hex) : undefined,
+      purchaseOption: (r.purchase_option === "suit_waistcoat"
+        ? "suit_waistcoat"
+        : "suit") as OrderItem["purchaseOption"],
       quantity: Number(r.quantity),
+      meters: Number(r.meters ?? 0),
       unitPrice: Number(r.unit_price),
     })),
     inventoryMovements: movRes.rows.map((r) => ({
       id: String(r.id),
-      variantId: String(r.variant_id),
+      productId: String(r.product_id),
       quantityChange: Number(r.quantity_change),
       reason: r.reason as InventoryMovement["reason"],
       actorId: String(r.actor_id),
@@ -486,7 +503,6 @@ async function writeSnapshotToPgClient(
     DELETE FROM order_items;
     DELETE FROM orders;
     DELETE FROM inventory_movements;
-    DELETE FROM product_variants;
     DELETE FROM products;
     DELETE FROM categories;
     DELETE FROM customers;
@@ -497,16 +513,16 @@ async function writeSnapshotToPgClient(
 
   for (const c of snapshot.categories) {
     await client.query(
-      `INSERT INTO categories (id, name, slug, description, display_order, kind)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [c.id, c.name, c.slug, c.description, c.displayOrder, c.kind]
+      `INSERT INTO categories (id, name, slug, description, display_order, kind, seasons_json)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [c.id, c.name, c.slug, c.description, c.displayOrder, c.kind, JSON.stringify(c.seasons ?? [])]
     );
   }
 
   for (const p of snapshot.products) {
     await client.query(
-      `INSERT INTO products (id, name, sku, description, category_id, collection_ids_json, base_price, sale_price, status, visibility, is_featured, images_json, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+      `INSERT INTO products (id, name, sku, description, category_id, collection_ids_json, base_price, sale_price, status, visibility, is_featured, images_json, colors_json, waistcoat_enabled, stock_meters, stock_total_meters, low_stock_threshold_percent, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
       [
         p.id,
         p.name,
@@ -520,26 +536,13 @@ async function writeSnapshotToPgClient(
         p.visibility,
         p.isFeatured,
         JSON.stringify(p.images),
+        JSON.stringify(p.colors ?? []),
+        p.waistcoatEnabled ?? false,
+        p.stockMeters ?? 0,
+        p.stockTotalMeters ?? 0,
+        p.lowStockThresholdPercent ?? 10,
         p.createdAt,
         p.updatedAt,
-      ]
-    );
-  }
-
-  for (const v of snapshot.variants) {
-    await client.query(
-      `INSERT INTO product_variants (id, product_id, sku, size, color, color_hex, price_override, available_quantity, low_stock_threshold)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [
-        v.id,
-        v.productId,
-        v.sku,
-        v.size,
-        v.color,
-        v.colorHex ?? null,
-        v.priceOverride ?? null,
-        v.availableQuantity,
-        v.lowStockThreshold,
       ]
     );
   }
@@ -615,17 +618,20 @@ async function writeSnapshotToPgClient(
 
   for (const oi of snapshot.orderItems) {
     await client.query(
-      `INSERT INTO order_items (id, order_id, product_id, variant_id, product_name, variant_label, sku, quantity, unit_price)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      `INSERT INTO order_items (id, order_id, product_id, product_name, item_label, sku, color_name, color_hex, purchase_option, quantity, meters, unit_price)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [
         oi.id,
         oi.orderId,
         oi.productId,
-        oi.variantId,
         oi.productName,
-        oi.variantLabel,
+        oi.itemLabel,
         oi.sku,
+        oi.colorName ?? null,
+        oi.colorHex ?? null,
+        oi.purchaseOption ?? "suit",
         oi.quantity,
+        oi.meters ?? 0,
         oi.unitPrice,
       ]
     );
@@ -633,9 +639,9 @@ async function writeSnapshotToPgClient(
 
   for (const m of snapshot.inventoryMovements) {
     await client.query(
-      `INSERT INTO inventory_movements (id, variant_id, quantity_change, reason, actor_id, actor_name, note, timestamp)
+      `INSERT INTO inventory_movements (id, product_id, quantity_change, reason, actor_id, actor_name, note, timestamp)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [m.id, m.variantId, m.quantityChange, m.reason, m.actorId, m.actorName, m.note ?? null, m.timestamp]
+      [m.id, m.productId, m.quantityChange, m.reason, m.actorId, m.actorName, m.note ?? null, m.timestamp]
     );
   }
 
@@ -693,7 +699,12 @@ function readJsonStore(): PersistedDatabaseSnapshot {
     if (fs.existsSync(/*turbopackIgnore: true*/ filePath)) {
       const raw = fs.readFileSync(/*turbopackIgnore: true*/ filePath, "utf8");
       const parsed = JSON.parse(raw) as PersistedDatabaseSnapshot;
-      if (parsed && Array.isArray(parsed.adminUsers) && parsed.adminUsers.length > 0) {
+      if (
+        parsed &&
+        parsed.schemaVersion === DB_SCHEMA_VERSION &&
+        Array.isArray(parsed.adminUsers) &&
+        parsed.adminUsers.length > 0
+      ) {
         globalForStore.__albarakahMemSnapshot = parsed;
         return cloneSnapshot(parsed);
       }

@@ -3,12 +3,18 @@ import { requireAdmin } from "@/server/auth";
 import { generateServerId, mutateDb } from "@/server/db";
 import { InventoryMovement, InventoryMovementReason } from "@/types/domain";
 
+const MANUAL_REASONS: InventoryMovementReason[] = [
+  "Stock Received",
+  "Manual Adjustment",
+  "Damaged",
+];
+
 export async function POST(req: NextRequest) {
   const auth = await requireAdmin("inventory:adjust");
   if (!auth.ok) return auth.response;
 
   let body: {
-    variantId?: string;
+    productId?: string;
     quantityChange?: number;
     reason?: InventoryMovementReason;
     note?: string;
@@ -19,35 +25,52 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
 
-  const variantId = body.variantId ?? "";
-  const quantityChange = Math.trunc(Number(body.quantityChange));
+  const productId = body.productId ?? "";
+  const quantityChange = Number(body.quantityChange);
   const reason = body.reason;
 
-  if (!variantId || !Number.isFinite(quantityChange) || quantityChange === 0 || !reason) {
+  if (
+    !productId ||
+    !Number.isFinite(quantityChange) ||
+    quantityChange === 0 ||
+    !reason ||
+    !MANUAL_REASONS.includes(reason)
+  ) {
     return NextResponse.json(
-      { error: "Variant, non-zero quantity change, and reason are required." },
+      { error: "Product, non-zero meter change, and a valid reason are required." },
       { status: 400 }
     );
   }
 
   try {
     const movement = await mutateDb((db) => {
-      const vIdx = db.variants.findIndex((v) => v.id === variantId);
-      if (vIdx === -1) throw new Error("Product variant not found.");
+      const pIdx = db.products.findIndex((p) => p.id === productId);
+      if (pIdx === -1) throw new Error("Product not found.");
 
-      const variant = db.variants[vIdx];
-      const nextQty = variant.availableQuantity + quantityChange;
-      if (nextQty < 0) {
+      const product = db.products[pIdx];
+      const nextMeters = product.stockMeters + quantityChange;
+      if (nextMeters < 0) {
         throw new Error(
-          `Insufficient stock for ${variant.sku}. Available: ${variant.availableQuantity}.`
+          `Insufficient stock for ${product.sku}. Available: ${product.stockMeters}m.`
         );
       }
 
-      db.variants[vIdx] = { ...variant, availableQuantity: nextQty };
+      // "Stock Received" grows the meter capacity base used for the
+      // percentage low-stock threshold; other reasons only move stock.
+      const nextTotal =
+        reason === "Stock Received"
+          ? product.stockTotalMeters + Math.max(0, quantityChange)
+          : product.stockTotalMeters;
+
+      db.products[pIdx] = {
+        ...product,
+        stockMeters: nextMeters,
+        stockTotalMeters: nextTotal,
+      };
 
       const created: InventoryMovement = {
         id: generateServerId("mov"),
-        variantId: variant.id,
+        productId: product.id,
         quantityChange,
         reason,
         actorId: auth.user.id,

@@ -1,50 +1,47 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/server/auth";
 import { readDbSnapshot } from "@/server/db";
+import { isProductLowStock, productLowStockThresholdMeters } from "@/server/queries";
 
 export async function GET() {
   const auth = await requireAdmin("inventory:view");
   if (!auth.ok) return auth.response;
 
   const db = await readDbSnapshot();
-  const prodMap = new Map(db.products.map((p) => [p.id, p]));
   const catMap = new Map(db.categories.map((c) => [c.id, c.name]));
-  const varMap = new Map(db.variants.map((v) => [v.id, v]));
 
-  const variants = db.variants
-    .map((variant) => {
-      const product = prodMap.get(variant.productId);
+  const products = db.products
+    .map((product) => {
+      const thresholdMeters = productLowStockThresholdMeters(product);
       const stockState =
-        variant.availableQuantity <= 0
+        product.stockMeters <= 0
           ? "out_of_stock"
-          : variant.availableQuantity <= variant.lowStockThreshold
+          : isProductLowStock(product)
             ? "low_stock"
             : "in_stock";
 
       return {
-        ...variant,
-        productName: product?.name ?? "Unknown Product",
-        productStatus: product?.status ?? "draft",
-        categoryName: product
-          ? (catMap.get(product.categoryId) ?? "Uncategorized")
-          : "Uncategorized",
+        ...product,
+        productName: product.name,
+        productStatus: product.status,
+        categoryName: catMap.get(product.categoryId) ?? "Uncategorized",
         stockState,
+        thresholdMeters,
       };
     })
-    .sort((a, b) => a.availableQuantity - b.availableQuantity);
+    .sort((a, b) => a.stockMeters - b.stockMeters);
 
+  const prodMap = new Map(db.products.map((p) => [p.id, p]));
   const movements = [...db.inventoryMovements]
     .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
     .map((mov) => {
-      const variant = varMap.get(mov.variantId);
-      const product = variant ? prodMap.get(variant.productId) : undefined;
+      const product = prodMap.get(mov.productId);
       return {
         ...mov,
-        variantSku: variant?.sku ?? "Deleted SKU",
-        variantLabel: variant ? `${variant.size} / ${variant.color}` : "—",
+        productSku: product?.sku ?? "Deleted SKU",
         productName: product?.name ?? "Unknown Product",
       };
     });
 
-  return NextResponse.json({ variants, movements });
+  return NextResponse.json({ products, movements });
 }

@@ -2,19 +2,14 @@
 
 import React, { useState } from "react";
 import { ImagePlus, Plus, Star, Trash2, Upload } from "lucide-react";
-import { catalogService, ProductWithVariants, SaveProductInput } from "@/services/catalogService";
-import { Category, ProductImage, ProductStatus } from "@/types/domain";
+import { catalogService, StorefrontProduct, SaveProductInput } from "@/services/catalogService";
+import { Category, ProductColor, ProductImage, ProductStatus } from "@/types/domain";
 import { Modal } from "@/components/ui/Primitives";
 
-interface EditableVariant {
+interface EditableColor {
   id?: string;
-  sku: string;
-  size: string;
-  color: string;
-  colorHex: string;
-  priceOverride: string;
-  availableQuantity: string;
-  lowStockThreshold: string;
+  name: string;
+  hex: string;
 }
 
 export function ProductEditorModal({
@@ -27,7 +22,7 @@ export function ProductEditorModal({
 }: {
   open: boolean;
   onClose: () => void;
-  editingProduct: ProductWithVariants | null;
+  editingProduct: StorefrontProduct | null;
   categories: Category[];
   onSaved: (message: string) => void;
   onError: (message: string) => void;
@@ -37,7 +32,7 @@ export function ProductEditorModal({
       open={open}
       onClose={onClose}
       title={editingProduct ? `Edit Product — ${editingProduct.name}` : "Create Product"}
-      subtitle="Manage core product attributes, multiple images, and size/color variants."
+      subtitle="Manage core product attributes, images, colors, waistcoat option, and fabric meter stock."
       maxWidthClass="max-w-4xl"
     >
       {open ? (
@@ -62,7 +57,7 @@ function ProductEditorForm({
   onError,
 }: {
   onClose: () => void;
-  editingProduct: ProductWithVariants | null;
+  editingProduct: StorefrontProduct | null;
   categories: Category[];
   onSaved: (message: string) => void;
   onError: (message: string) => void;
@@ -97,40 +92,34 @@ function ProductEditorForm({
     editingProduct?.isFeatured ?? false
   );
   const [images, setImages] = useState<ProductImage[]>(
-    editingProduct?.images ?? [
-      {
-        id: "img-default-preview",
-        url: "/images/products/emerald-lawn.svg",
-        alt: "Product preview image",
-        isPrimary: true,
-      },
-    ]
+    editingProduct?.images ?? []
   );
   const [newImageUrl, setNewImageUrl] = useState("");
   const [newImageAlt, setNewImageAlt] = useState("");
-  const [variants, setVariants] = useState<EditableVariant[]>(
+  const [colors, setColors] = useState<EditableColor[]>(
     editingProduct
-      ? editingProduct.variants.map((v) => ({
-          id: v.id,
-          sku: v.sku,
-          size: v.size,
-          color: v.color,
-          colorHex: v.colorHex || "#059669",
-          priceOverride: v.priceOverride ? String(v.priceOverride) : "",
-          availableQuantity: String(v.availableQuantity),
-          lowStockThreshold: String(v.lowStockThreshold),
+      ? editingProduct.colors.map((c) => ({
+          id: c.id,
+          name: c.name,
+          hex: c.hex,
         }))
-      : [
-          {
-            sku: "ALB-NEW-101-M",
-            size: "M",
-            color: "Emerald",
-            colorHex: "#059669",
-            priceOverride: "",
-            availableQuantity: "10",
-            lowStockThreshold: "5",
-          },
-        ]
+      : []
+  );
+  const [waistcoatEnabled, setWaistcoatEnabled] = useState(
+    editingProduct?.waistcoatEnabled ?? true
+  );
+  const [stockMeters, setStockMeters] = useState(
+    editingProduct ? String(editingProduct.stockMeters) : "100"
+  );
+  const [stockTotalMeters, setStockTotalMeters] = useState(
+    editingProduct
+      ? String(editingProduct.stockTotalMeters || editingProduct.stockMeters)
+      : "100"
+  );
+  const [lowStockThresholdPercent, setLowStockThresholdPercent] = useState(
+    editingProduct
+      ? String(editingProduct.lowStockThresholdPercent ?? 10)
+      : "10"
   );
   const [saving, setSaving] = useState(false);
 
@@ -199,35 +188,28 @@ function ProductEditorForm({
     });
   };
 
-  const handleAddVariant = () => {
-    const base = sku.trim() || "ALB";
-    setVariants((prev) => [
+  const handleAddColor = () => {
+    setColors((prev) => [
       ...prev,
       {
-        sku: `${base}-V${prev.length + 1}`,
-        size: "L",
-        color: "Ivory",
-        colorHex: "#d6d3d1",
-        priceOverride: "",
-        availableQuantity: "8",
-        lowStockThreshold: "5",
+        name: "",
+        hex: "#475569",
       },
     ]);
   };
 
-  const handleVariantChange = (
+  const handleColorChange = (
     index: number,
-    field: keyof EditableVariant,
+    field: keyof EditableColor,
     value: string
   ) => {
-    setVariants((prev) =>
-      prev.map((v, idx) => (idx === index ? { ...v, [field]: value } : v))
+    setColors((prev) =>
+      prev.map((c, idx) => (idx === index ? { ...c, [field]: value } : c))
     );
   };
 
-  const handleRemoveVariant = (index: number) => {
-    if (variants.length <= 1) return;
-    setVariants((prev) => prev.filter((_, idx) => idx !== index));
+  const handleRemoveColor = (index: number) => {
+    setColors((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -236,8 +218,8 @@ function ProductEditorForm({
       onError("Product name, SKU, and category are required.");
       return;
     }
-    if (variants.some((v) => !v.sku.trim() || !v.size.trim() || !v.color.trim())) {
-      onError("Every variant requires a SKU, size, and color.");
+    if (colors.some((c) => !c.name.trim())) {
+      onError("Every color requires a name.");
       return;
     }
 
@@ -256,16 +238,17 @@ function ProductEditorForm({
         visibility,
         isFeatured,
         images,
-        variants: variants.map((v) => ({
-          id: v.id,
-          sku: v.sku,
-          size: v.size,
-          color: v.color,
-          colorHex: v.colorHex,
-          priceOverride: v.priceOverride ? Number(v.priceOverride) : undefined,
-          availableQuantity: Number(v.availableQuantity) || 0,
-          lowStockThreshold: Number(v.lowStockThreshold) || 5,
-        })),
+        colors: colors.map(
+          (c): ProductColor => ({
+            id: c.id || `clr-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            name: c.name.trim(),
+            hex: c.hex || "#475569",
+          })
+        ),
+        waistcoatEnabled,
+        stockMeters: Number(stockMeters) || 0,
+        stockTotalMeters: Number(stockTotalMeters) || 0,
+        lowStockThresholdPercent: Number(lowStockThresholdPercent) || 0,
       };
       await catalogService.saveProduct(payload);
       onSaved(
@@ -565,153 +548,161 @@ function ProductEditorForm({
           </div>
         </div>
 
-        {/* Variants Editor */}
+        {/* Colors Editor */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-sm font-semibold text-stone-900">
-                Size &amp; Color Variants
+                Colors
               </h3>
               <p className="text-xs text-stone-500">
-                Each variant maintains its own SKU, optional price override, and stock quantity.
+                Each color&apos;s hex code is shown to customers on the product
+                page. Enter a code or pick from the spectrum.
               </p>
             </div>
             <button
               type="button"
-              onClick={handleAddVariant}
+              onClick={handleAddColor}
               className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-emerald-700/30 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-900 hover:bg-emerald-100 sm:min-h-0"
             >
-              <Plus className="h-3.5 w-3.5" /> Add Variant
+              <Plus className="h-3.5 w-3.5" /> Add Color
             </button>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-stone-200">
-            <table className="min-w-full divide-y divide-stone-200 text-xs">
-              <thead className="bg-stone-50 text-left text-[11px] font-semibold uppercase text-stone-600">
-                <tr>
-                  <th className="px-2.5 py-2">Variant SKU *</th>
-                  <th className="px-2.5 py-2">Size *</th>
-                  <th className="px-2.5 py-2">Color *</th>
-                  <th className="px-2.5 py-2">Price Override</th>
-                  <th className="px-2.5 py-2">Stock Qty</th>
-                  <th className="px-2.5 py-2">Low Threshold</th>
-                  <th className="px-2.5 py-2 text-right">Remove</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100 bg-white">
-                {variants.map((variant, idx) => (
-                  <tr key={variant.id || idx}>
-                    <td className="px-2.5 py-2">
-                      <input
-                        type="text"
-                        required
-                        aria-label={`Variant ${idx + 1} SKU`}
-                        value={variant.sku}
-                        onChange={(e) =>
-                          handleVariantChange(idx, "sku", e.target.value)
-                        }
-                        className="w-36 rounded border border-stone-300 px-2 py-1 font-mono text-xs"
-                      />
-                    </td>
-                    <td className="px-2.5 py-2">
-                      <input
-                        type="text"
-                        required
-                        aria-label={`Variant ${idx + 1} size`}
-                        value={variant.size}
-                        onChange={(e) =>
-                          handleVariantChange(idx, "size", e.target.value)
-                        }
-                        className="w-16 rounded border border-stone-300 px-2 py-1 text-xs"
-                      />
-                    </td>
-                    <td className="px-2.5 py-2">
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="color"
-                          aria-label={`Variant ${idx + 1} swatch`}
-                          value={variant.colorHex}
-                          onChange={(e) =>
-                            handleVariantChange(idx, "colorHex", e.target.value)
-                          }
-                          className="h-6 w-6 cursor-pointer rounded border border-stone-200 p-0"
-                        />
-                        <input
-                          type="text"
-                          required
-                          aria-label={`Variant ${idx + 1} color`}
-                          value={variant.color}
-                          onChange={(e) =>
-                            handleVariantChange(idx, "color", e.target.value)
-                          }
-                          className="w-24 rounded border border-stone-300 px-2 py-1 text-xs"
-                        />
-                      </div>
-                    </td>
-                    <td className="px-2.5 py-2">
-                      <input
-                        type="number"
-                        min={0}
-                        aria-label={`Variant ${idx + 1} price override`}
-                        value={variant.priceOverride}
-                        onChange={(e) =>
-                          handleVariantChange(
-                            idx,
-                            "priceOverride",
-                            e.target.value
-                          )
-                        }
-                        placeholder="Base"
-                        className="w-20 rounded border border-stone-300 px-2 py-1 text-xs"
-                      />
-                    </td>
-                    <td className="px-2.5 py-2">
-                      <input
-                        type="number"
-                        min={0}
-                        aria-label={`Variant ${idx + 1} stock quantity`}
-                        value={variant.availableQuantity}
-                        onChange={(e) =>
-                          handleVariantChange(
-                            idx,
-                            "availableQuantity",
-                            e.target.value
-                          )
-                        }
-                        className="w-16 rounded border border-stone-300 px-2 py-1 text-xs"
-                      />
-                    </td>
-                    <td className="px-2.5 py-2">
-                      <input
-                        type="number"
-                        min={0}
-                        aria-label={`Variant ${idx + 1} low stock threshold`}
-                        value={variant.lowStockThreshold}
-                        onChange={(e) =>
-                          handleVariantChange(
-                            idx,
-                            "lowStockThreshold",
-                            e.target.value
-                          )
-                        }
-                        className="w-16 rounded border border-stone-300 px-2 py-1 text-xs"
-                      />
-                    </td>
-                    <td className="px-2.5 py-2 text-right">
-                      <button
-                        type="button"
-                        disabled={variants.length <= 1}
-                        onClick={() => handleRemoveVariant(idx)}
-                        aria-label={`Remove variant ${idx + 1}`}
-                        className="inline-flex min-h-10 min-w-10 items-center justify-center rounded p-1 text-stone-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-30 sm:min-h-0 sm:min-w-0"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          {colors.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-stone-300 px-3 py-4 text-center text-xs text-stone-500">
+              No colors added — customers will not see a color selector.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {colors.map((color, idx) => (
+                <div
+                  key={color.id || idx}
+                  className="flex flex-wrap items-center gap-2 rounded-lg border border-stone-200 bg-white px-2.5 py-2"
+                >
+                  <input
+                    type="color"
+                    aria-label={`Color ${idx + 1} swatch`}
+                    value={color.hex || "#475569"}
+                    onChange={(e) =>
+                      handleColorChange(idx, "hex", e.target.value)
+                    }
+                    className="h-8 w-10 cursor-pointer rounded border border-stone-200 p-0.5"
+                  />
+                  <input
+                    type="text"
+                    value={color.hex}
+                    onChange={(e) =>
+                      handleColorChange(idx, "hex", e.target.value)
+                    }
+                    placeholder="#RRGGBB"
+                    aria-label={`Color ${idx + 1} hex code`}
+                    className="w-24 rounded border border-stone-300 px-2 py-1.5 font-mono text-xs"
+                  />
+                  <input
+                    type="text"
+                    required={colors.length > 0}
+                    value={color.name}
+                    onChange={(e) =>
+                      handleColorChange(idx, "name", e.target.value)
+                    }
+                    placeholder="Color name (e.g., Emerald)"
+                    aria-label={`Color ${idx + 1} name`}
+                    className="min-w-[140px] flex-1 rounded border border-stone-300 px-2 py-1.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveColor(idx)}
+                    aria-label={`Remove color ${idx + 1}`}
+                    className="inline-flex min-h-10 min-w-10 items-center justify-center rounded p-1 text-stone-400 hover:bg-rose-50 hover:text-rose-700 sm:min-h-0 sm:min-w-0"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Waistcoat Option + Meter Stock */}
+        <div className="grid gap-4 rounded-xl border border-stone-200 bg-stone-50 p-4 sm:grid-cols-2">
+          <div className="flex items-start gap-3">
+            <input
+              id="prod-waistcoat"
+              type="checkbox"
+              checked={waistcoatEnabled}
+              onChange={(e) => setWaistcoatEnabled(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-stone-300 text-emerald-700 focus:ring-emerald-700"
+            />
+            <div>
+              <label
+                htmlFor="prod-waistcoat"
+                className="text-xs font-semibold text-stone-800"
+              >
+                Offer &quot;Suit with Waistcoat&quot; option
+              </label>
+              <p className="mt-0.5 text-[11px] text-stone-500">
+                Customers can choose Suit (4m) or Suit with Waistcoat (5m) per
+                unit when enabled.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label
+                htmlFor="prod-stock-meters"
+                className="block text-xs font-medium text-stone-700"
+              >
+                Stock (meters) *
+              </label>
+              <input
+                id="prod-stock-meters"
+                type="number"
+                min={0}
+                step={0.5}
+                required
+                value={stockMeters}
+                onChange={(e) => setStockMeters(e.target.value)}
+                placeholder="e.g., 100"
+                className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-emerald-700 focus:outline-hidden"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="prod-stock-total"
+                className="block text-xs font-medium text-stone-700"
+              >
+                Total Capacity (m)
+              </label>
+              <input
+                id="prod-stock-total"
+                type="number"
+                min={0}
+                step={0.5}
+                value={stockTotalMeters}
+                onChange={(e) => setStockTotalMeters(e.target.value)}
+                placeholder="Defaults to stock"
+                className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-emerald-700 focus:outline-hidden"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="prod-low-stock"
+                className="block text-xs font-medium text-stone-700"
+              >
+                Low-Stock Alert (%)
+              </label>
+              <input
+                id="prod-low-stock"
+                type="number"
+                min={0}
+                max={100}
+                value={lowStockThresholdPercent}
+                onChange={(e) => setLowStockThresholdPercent(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-emerald-700 focus:outline-hidden"
+              />
+            </div>
           </div>
         </div>
 

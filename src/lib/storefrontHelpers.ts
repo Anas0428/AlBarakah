@@ -1,16 +1,12 @@
 import { formatCurrency } from "@/lib/format";
-import { Product, ProductVariant } from "@/types/domain";
+import { Product } from "@/types/domain";
 
 export const FREE_SHIPPING_THRESHOLD = 10000;
 export const STANDARD_DELIVERY_FEE = 250;
 
 export function getEffectiveUnitPrice(
-  product: Pick<Product, "basePrice" | "salePrice">,
-  variant?: Pick<ProductVariant, "priceOverride">
+  product: Pick<Product, "basePrice" | "salePrice">
 ): number {
-  if (variant?.priceOverride && variant.priceOverride > 0) {
-    return variant.priceOverride;
-  }
   if (product.salePrice && product.salePrice > 0) {
     return product.salePrice;
   }
@@ -33,9 +29,10 @@ export function buildFormattedWhatsAppMessage(params: {
   orderNotes?: string;
   items: Array<{
     productName: string;
-    variantLabel: string;
+    itemLabel: string;
     sku: string;
     quantity: number;
+    meters: number;
     unitPrice: number;
   }>;
   subtotal: number;
@@ -51,7 +48,7 @@ export function buildFormattedWhatsAppMessage(params: {
     `*Items:*`,
     ...params.items.map(
       (item, idx) =>
-        `${idx + 1}. ${item.productName} (${item.variantLabel}) [${item.sku}] × ${item.quantity} = ${formatCurrency(item.quantity * item.unitPrice)}`
+        `${idx + 1}. ${item.productName} (${item.itemLabel}) [${item.sku}] × ${item.quantity} = ${formatCurrency(item.quantity * item.unitPrice)} (${item.meters}m fabric)`
     ),
     ``,
     `Subtotal: ${formatCurrency(params.subtotal)}`,
@@ -80,7 +77,7 @@ export function buildFormattedWhatsAppMessage(params: {
 
   lines.push(
     ``,
-    `Please confirm variant availability and final delivery schedule.`
+    `Please confirm fabric meter availability and final delivery schedule.`
   );
 
   return lines.join("\n");

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ROLE_DEFINITIONS } from "@/lib/permissions";
+import { ALL_ROLES, ROLE_DEFINITIONS } from "@/lib/permissions";
 import { requireAdmin } from "@/server/auth";
 import { mutateDb } from "@/server/db";
 import { sanitizeAdminUser } from "@/server/queries";
@@ -20,10 +20,21 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
 
+  if (body.role && !ALL_ROLES.includes(body.role)) {
+    return NextResponse.json(
+      { error: "Role must be Super Admin or Manager." },
+      { status: 400 }
+    );
+  }
+
   try {
     const user = await mutateDb((db) => {
       const idx = db.adminUsers.findIndex((u) => u.id === id);
       if (idx === -1) throw new Error("Admin user not found.");
+      // Prevent admins from locking themselves out of staff management.
+      if (id === auth.user.id && (body.role || body.status)) {
+        throw new Error("You cannot change your own role or account status.");
+      }
       const nextRole = body.role ?? db.adminUsers[idx].role;
       db.adminUsers[idx] = {
         ...db.adminUsers[idx],

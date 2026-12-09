@@ -14,7 +14,7 @@ import {
   StoreContent,
 } from "@/types/domain";
 import { apiJson } from "./apiClient";
-import type { ProductWithVariants } from "./catalogService";
+import type { StorefrontProduct } from "./catalogService";
 
 export {
   buildFormattedWhatsAppMessage,
@@ -25,9 +25,9 @@ export {
 };
 
 export interface StorefrontHomeData {
-  featuredProducts: ProductWithVariants[];
-  newArrivals: ProductWithVariants[];
-  allPublishedProducts: ProductWithVariants[];
+  featuredProducts: StorefrontProduct[];
+  newArrivals: StorefrontProduct[];
+  allPublishedProducts: StorefrontProduct[];
   categories: Category[];
   collections: Category[];
   activePromotions: Promotion[];
@@ -44,7 +44,9 @@ export interface PromoValidationResult {
 
 export interface WhatsAppCheckoutItemInput {
   productId: string;
-  variantId: string;
+  colorName?: string;
+  colorHex?: string;
+  purchaseOption?: "suit" | "suit_waistcoat";
   quantity: number;
 }
 
@@ -73,23 +75,23 @@ export const storefrontService = {
   },
 
   async listPublishedProducts(): Promise<{
-    products: ProductWithVariants[];
+    products: StorefrontProduct[];
     categories: Category[];
   }> {
     return apiJson<{
-      products: ProductWithVariants[];
+      products: StorefrontProduct[];
       categories: Category[];
     }>("/api/store/products");
   },
 
   async getPublishedProductById(productId: string): Promise<{
-    product: ProductWithVariants | null;
-    relatedProducts: ProductWithVariants[];
+    product: StorefrontProduct | null;
+    relatedProducts: StorefrontProduct[];
     storeContent: StoreContent;
   }> {
     return apiJson<{
-      product: ProductWithVariants | null;
-      relatedProducts: ProductWithVariants[];
+      product: StorefrontProduct | null;
+      relatedProducts: StorefrontProduct[];
       storeContent: StoreContent;
     }>(`/api/store/products/${encodeURIComponent(productId)}`);
   },

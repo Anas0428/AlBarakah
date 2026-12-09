@@ -3,12 +3,12 @@
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { RotateCcw, Search, SlidersHorizontal } from "lucide-react";
-import { ProductWithVariants } from "@/services/catalogService";
+import { StorefrontProduct } from "@/services/catalogService";
 import {
   getEffectiveUnitPrice,
   storefrontService,
 } from "@/services/storefrontService";
-import { Category } from "@/types/domain";
+import { Category, SUIT_WAISTCOAT_METERS } from "@/types/domain";
 import { ProductCard } from "@/components/store/ProductCard";
 
 type SortOption = "featured" | "newest" | "price_asc" | "price_desc";
@@ -18,15 +18,17 @@ function CatalogContent() {
   const initialCat = searchParams.get("category") ?? "all";
   const initialCol = searchParams.get("collection") ?? "all";
 
-  const [products, setProducts] = useState<ProductWithVariants[]>([]);
+  const [products, setProducts] = useState<StorefrontProduct[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState(initialCat);
   const [collectionFilter, setCollectionFilter] = useState(initialCol);
-  const [sizeFilter, setSizeFilter] = useState("all");
+  const [seasonFilter, setSeasonFilter] = useState("all");
   const [colorFilter, setColorFilter] = useState("all");
+  const [waistcoatFilter, setWaistcoatFilter] = useState("all");
+  const [waistcoatOnly, setWaistcoatOnly] = useState(false);
   const [maxPrice, setMaxPrice] = useState("");
   const [inStockOnly, setInStockOnly] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>("featured");
@@ -47,11 +49,17 @@ function CatalogContent() {
   const regularCategories = categories.filter((c) => c.kind === "category");
   const collections = categories.filter((c) => c.kind === "collection");
 
-  const allSizes = Array.from(
-    new Set(products.flatMap((p) => p.variants.map((v) => v.size)))
-  );
+  const categoryById = new Map(categories.map((c) => [c.id, c]));
+  const productSeasons = (product: StorefrontProduct): string[] => {
+    const cat = categoryById.get(product.categoryId);
+    return cat?.seasons ?? [];
+  };
+
+  const allSeasons = Array.from(
+    new Set(categories.flatMap((c) => c.seasons ?? []))
+  ).sort();
   const allColors = Array.from(
-    new Set(products.flatMap((p) => p.variants.map((v) => v.color)))
+    new Set(products.flatMap((p) => p.colors.map((c) => c.name)))
   ).sort();
 
   const filtered = products
@@ -74,31 +82,40 @@ function CatalogContent() {
             c.slug === collectionFilter && product.collectionIds.includes(c.id)
         );
 
-      const matchesSize =
-        sizeFilter === "all" ||
-        product.variants.some(
-          (v) => v.size === sizeFilter && (!inStockOnly || v.availableQuantity > 0)
-        );
+      const matchesSeason =
+        seasonFilter === "all" ||
+        productSeasons(product).includes(seasonFilter);
 
       const matchesColor =
         colorFilter === "all" ||
-        product.variants.some(
-          (v) =>
-            v.color === colorFilter && (!inStockOnly || v.availableQuantity > 0)
-        );
+        product.colors.some((c) => c.name === colorFilter);
+
+      const matchesWaistcoat =
+        waistcoatFilter === "all" ||
+        (waistcoatFilter === "waistcoat" && product.waistcoatEnabled) ||
+        (waistcoatFilter === "no_waistcoat" && !product.waistcoatEnabled);
+
+      // "Suits with waistcoat only" = products that can actually fulfill a
+      // waistcoat suit right now (option enabled and enough meters).
+      const matchesWaistcoatOnly =
+        !waistcoatOnly ||
+        (product.waistcoatEnabled &&
+          product.stockMeters >= SUIT_WAISTCOAT_METERS);
 
       const price = getEffectiveUnitPrice(product);
       const maxP = maxPrice ? Number(maxPrice) : null;
       const matchesPrice = maxP === null || Number.isNaN(maxP) || price <= maxP;
 
-      const matchesAvailability = !inStockOnly || product.totalStock > 0;
+      const matchesAvailability = !inStockOnly || product.stockMeters > 0;
 
       return (
         matchesSearch &&
         matchesCategory &&
         matchesCollection &&
-        matchesSize &&
+        matchesSeason &&
         matchesColor &&
+        matchesWaistcoat &&
+        matchesWaistcoatOnly &&
         matchesPrice &&
         matchesAvailability
       );
@@ -122,8 +139,10 @@ function CatalogContent() {
     setSearchQuery("");
     setCategoryFilter("all");
     setCollectionFilter("all");
-    setSizeFilter("all");
+    setSeasonFilter("all");
     setColorFilter("all");
+    setWaistcoatFilter("all");
+    setWaistcoatOnly(false);
     setMaxPrice("");
     setInStockOnly(false);
     setSortBy("featured");
@@ -137,7 +156,7 @@ function CatalogContent() {
             Product Catalog
           </h1>
           <p className="mt-1 text-sm text-stone-600">
-            Filter by category, size, color, price, and live stock availability.
+            Filter by category, season, color, waistcoat option, price, and fabric stock.
           </p>
         </div>
         <div className="text-xs font-medium text-stone-500">
@@ -179,7 +198,7 @@ function CatalogContent() {
           </div>
         </div>
 
-        <div className="grid gap-3 border-t border-stone-100 pt-3 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="grid gap-3 border-t border-stone-100 pt-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label
               htmlFor="filter-cat"
@@ -226,19 +245,19 @@ function CatalogContent() {
 
           <div>
             <label
-              htmlFor="filter-size"
+              htmlFor="filter-season"
               className="block text-[11px] font-medium text-stone-500"
             >
-              Size
+              Season
             </label>
             <select
-              id="filter-size"
-              value={sizeFilter}
-              onChange={(e) => setSizeFilter(e.target.value)}
+              id="filter-season"
+              value={seasonFilter}
+              onChange={(e) => setSeasonFilter(e.target.value)}
               className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
             >
-              <option value="all">All Sizes</option>
-              {allSizes.map((s) => (
+              <option value="all">All Seasons</option>
+              {allSeasons.map((s) => (
                 <option key={s} value={s}>
                   {s}
                 </option>
@@ -270,6 +289,25 @@ function CatalogContent() {
 
           <div>
             <label
+              htmlFor="filter-waistcoat"
+              className="block text-[11px] font-medium text-stone-500"
+            >
+              Waistcoat
+            </label>
+            <select
+              id="filter-waistcoat"
+              value={waistcoatFilter}
+              onChange={(e) => setWaistcoatFilter(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
+            >
+              <option value="all">Any Option</option>
+              <option value="waistcoat">Offers Waistcoat</option>
+              <option value="no_waistcoat">Suit Only</option>
+            </select>
+          </div>
+
+          <div>
+            <label
               htmlFor="filter-price"
               className="block text-[11px] font-medium text-stone-500"
             >
@@ -288,6 +326,15 @@ function CatalogContent() {
           </div>
 
           <div className="flex flex-col justify-end gap-2">
+            <label className="flex items-center gap-2 text-xs font-medium text-stone-700">
+              <input
+                type="checkbox"
+                checked={waistcoatOnly}
+                onChange={(e) => setWaistcoatOnly(e.target.checked)}
+                className="h-4 w-4 rounded border-stone-300 text-emerald-800"
+              />
+              Suits with Waistcoat Only
+            </label>
             <label className="flex items-center gap-2 text-xs font-medium text-stone-700">
               <input
                 type="checkbox"
@@ -324,7 +371,7 @@ function CatalogContent() {
             No matching products found
           </h2>
           <p className="mt-1 text-xs text-stone-500">
-            Try clearing one of your size, color, or price filters.
+            Try clearing one of your color, waistcoat, season, or price filters.
           </p>
           <button
             type="button"

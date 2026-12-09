@@ -73,7 +73,14 @@ export default function StoreCheckoutPage() {
     deliveryAddress: deliveryAddress.trim() || "[Your Delivery Address]",
     city: city.trim() || "[City]",
     orderNotes,
-    items,
+    items: items.map((i) => ({
+      productName: i.productName,
+      itemLabel: i.itemLabel,
+      sku: i.sku,
+      quantity: i.quantity,
+      meters: i.quantity * i.metersPerUnit,
+      unitPrice: i.unitPrice,
+    })),
     subtotal,
     discountAmount: effectiveDiscount,
     promotionCode: effectiveDiscount > 0 ? promoCode : undefined,
@@ -94,7 +101,9 @@ export default function StoreCheckoutPage() {
         promotionCode: effectiveDiscount > 0 ? promoCode : undefined,
         items: items.map((i) => ({
           productId: i.productId,
-          variantId: i.variantId,
+          colorName: i.colorName,
+          colorHex: i.colorHex,
+          purchaseOption: i.purchaseOption,
           quantity: i.quantity,
         })),
       });
@@ -265,7 +274,7 @@ export default function StoreCheckoutPage() {
             <ul className="mt-3 divide-y divide-stone-100 text-xs">
               {items.map((item) => (
                 <li
-                  key={item.variantId}
+                  key={item.itemKey}
                   className="flex items-center justify-between gap-2 py-2"
                 >
                   <div className="min-w-0">
@@ -273,7 +282,8 @@ export default function StoreCheckoutPage() {
                       {item.productName}
                     </div>
                     <div className="text-[11px] text-stone-500">
-                      {item.variantLabel} × {item.quantity}
+                      {item.itemLabel} × {item.quantity} (
+                      {item.quantity * item.metersPerUnit}m)
                     </div>
                   </div>
                   <div className="shrink-0 font-semibold tabular-nums text-stone-900">

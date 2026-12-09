@@ -10,7 +10,7 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
-import { useCart } from "@/context/CartContext";
+import { maxUnitsForMeters, useCart } from "@/context/CartContext";
 import { formatCurrency } from "@/lib/format";
 import {
   calculateDeliveryFee,
@@ -24,6 +24,7 @@ export default function StoreCartPage() {
     items,
     promoCode,
     subtotal,
+    totalMeters,
     updateQuantity,
     removeItem,
     setPromoCode,
@@ -109,17 +110,22 @@ export default function StoreCartPage() {
           Shopping Cart
         </h1>
         <p className="mt-1 text-sm text-stone-600">
-          Review your selected sizes, colors, and quantities before WhatsApp
-          checkout.
+          Review your selected colors, fabric options, and quantities before
+          WhatsApp checkout.
         </p>
       </div>
 
       <div className="grid gap-8 lg:grid-cols-3">
         {/* Cart Line Items */}
         <div className="space-y-3 lg:col-span-2">
-          {items.map((item) => (
+          {items.map((item) => {
+            const maxUnits = maxUnitsForMeters(
+              item.stockMeters,
+              item.metersPerUnit
+            );
+            return (
             <div
-              key={item.variantId}
+              key={item.itemKey}
               className="flex flex-col gap-4 rounded-2xl border border-stone-200 bg-white p-4 sm:flex-row sm:items-center"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -137,13 +143,14 @@ export default function StoreCartPage() {
                   {item.productName}
                 </Link>
                 <div className="mt-1 text-xs text-stone-600">
-                  Variant: <strong>{item.variantLabel}</strong> ·{" "}
+                  Option: <strong>{item.itemLabel}</strong> ·{" "}
                   <span className="font-mono text-stone-500">{item.sku}</span>
                 </div>
                 <div className="mt-1 text-xs font-medium text-stone-700">
                   {formatCurrency(item.unitPrice)} each ·{" "}
                   <span className="text-stone-500">
-                    {item.maxStock} in stock
+                    {item.quantity * item.metersPerUnit}m fabric ·{" "}
+                    {item.stockMeters}m in stock
                   </span>
                 </div>
               </div>
@@ -153,7 +160,7 @@ export default function StoreCartPage() {
                   <button
                     type="button"
                     onClick={() =>
-                      updateQuantity(item.variantId, item.quantity - 1)
+                      updateQuantity(item.itemKey, item.quantity - 1)
                     }
                     aria-label={`Decrease quantity of ${item.productName}`}
                     className="inline-flex min-h-11 min-w-11 items-center justify-center p-2 text-stone-600 hover:bg-stone-100 sm:min-h-0 sm:min-w-0"
@@ -165,9 +172,9 @@ export default function StoreCartPage() {
                   </span>
                   <button
                     type="button"
-                    disabled={item.quantity >= item.maxStock}
+                    disabled={item.quantity >= maxUnits}
                     onClick={() =>
-                      updateQuantity(item.variantId, item.quantity + 1)
+                      updateQuantity(item.itemKey, item.quantity + 1)
                     }
                     aria-label={`Increase quantity of ${item.productName}`}
                     className="inline-flex min-h-11 min-w-11 items-center justify-center p-2 text-stone-600 hover:bg-stone-100 disabled:opacity-40 sm:min-h-0 sm:min-w-0"
@@ -182,7 +189,7 @@ export default function StoreCartPage() {
 
                 <button
                   type="button"
-                  onClick={() => removeItem(item.variantId)}
+                  onClick={() => removeItem(item.itemKey)}
                   aria-label={`Remove ${item.productName} from cart`}
                   className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg p-1.5 text-stone-400 hover:bg-rose-50 hover:text-rose-700 sm:min-h-0 sm:min-w-0"
                 >
@@ -190,7 +197,8 @@ export default function StoreCartPage() {
                 </button>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Summary & Promo Box */}
@@ -255,6 +263,12 @@ export default function StoreCartPage() {
                 <span>Subtotal</span>
                 <span className="font-medium text-stone-900">
                   {formatCurrency(subtotal)}
+                </span>
+              </div>
+              <div className="flex justify-between text-stone-600">
+                <span>Total Fabric</span>
+                <span className="font-medium text-stone-900">
+                  {totalMeters}m
                 </span>
               </div>
               {discountAmount > 0 ? (

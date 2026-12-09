@@ -159,7 +159,7 @@ function ConfirmationContent() {
             </div>
             <ol className="mt-1 list-inside list-decimal space-y-1 text-stone-600">
               <li>Send your pre-filled order message via WhatsApp.</li>
-              <li>Our staff verifies variant stock &amp; delivery slot.</li>
+              <li>Our staff verifies fabric meter stock &amp; delivery slot.</li>
               <li>Pay via Cash on Delivery or verified bank transfer.</li>
             </ol>
           </div>
@@ -182,7 +182,7 @@ function ConfirmationContent() {
                     {item.productName}
                   </div>
                   <div className="text-[11px] text-stone-500">
-                    {item.variantLabel} ·{" "}
+                    {item.itemLabel} · {item.meters}m fabric ·{" "}
                     <span className="font-mono">{item.sku}</span>
                   </div>
                 </td>

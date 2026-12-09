@@ -1,15 +1,13 @@
 import {
   Category,
   Product,
+  ProductColor,
   ProductImage,
   ProductStatus,
-  ProductVariant,
 } from "@/types/domain";
 import { apiJson } from "./apiClient";
 
-export interface ProductWithVariants extends Product {
-  variants: ProductVariant[];
-  totalStock: number;
+export interface StorefrontProduct extends Product {
   categoryName: string;
 }
 
@@ -26,16 +24,11 @@ export interface SaveProductInput {
   visibility: "visible" | "hidden";
   isFeatured: boolean;
   images: ProductImage[];
-  variants: Array<{
-    id?: string;
-    sku: string;
-    size: string;
-    color: string;
-    colorHex?: string;
-    priceOverride?: number;
-    availableQuantity: number;
-    lowStockThreshold: number;
-  }>;
+  colors: ProductColor[];
+  waistcoatEnabled: boolean;
+  stockMeters: number;
+  stockTotalMeters: number;
+  lowStockThresholdPercent: number;
 }
 
 export interface SaveCategoryInput {
@@ -45,18 +38,19 @@ export interface SaveCategoryInput {
   description: string;
   displayOrder: number;
   kind: "category" | "collection";
+  seasons: string[];
 }
 
 export const catalogService = {
-  async listProducts(): Promise<ProductWithVariants[]> {
-    const data = await apiJson<{ products: ProductWithVariants[] }>(
+  async listProducts(): Promise<StorefrontProduct[]> {
+    const data = await apiJson<{ products: StorefrontProduct[] }>(
       "/api/admin/products"
     );
     return data.products;
   },
 
-  async saveProduct(input: SaveProductInput): Promise<ProductWithVariants> {
-    const data = await apiJson<{ product: ProductWithVariants }>(
+  async saveProduct(input: SaveProductInput): Promise<StorefrontProduct> {
+    const data = await apiJson<{ product: StorefrontProduct }>(
       "/api/admin/products",
       {
         method: "POST",

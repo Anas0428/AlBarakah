@@ -34,8 +34,7 @@ export default function CustomersPage() {
   const [notesDraft, setNotesDraft] = useState("");
   const [savingNotes, setSavingNotes] = useState(false);
 
-  const hasAccess =
-    can("customers:view_full") || can("customers:view_limited");
+  const hasAccess = can("customers:view_full");
 
   useEffect(() => {
     if (!hasAccess) return;

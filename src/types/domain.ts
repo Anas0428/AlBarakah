@@ -12,6 +12,26 @@ export interface ProductImage {
   isPrimary: boolean;
 }
 
+export interface ProductColor {
+  id: string;
+  name: string;
+  hex: string;
+}
+
+/** Purchase options measured in fabric meters. */
+export type PurchaseOption = "suit" | "suit_waistcoat";
+
+export const SUIT_METERS = 4;
+export const SUIT_WAISTCOAT_METERS = 5;
+
+export function metersForOption(option: PurchaseOption): number {
+  return option === "suit_waistcoat" ? SUIT_WAISTCOAT_METERS : SUIT_METERS;
+}
+
+export function purchaseOptionLabel(option: PurchaseOption): string {
+  return option === "suit_waistcoat" ? "Suit with Waistcoat" : "Suit";
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -25,23 +45,30 @@ export interface Product {
   visibility: "visible" | "hidden";
   isFeatured: boolean;
   images: ProductImage[];
+  /** Fabric colors available for this product. */
+  colors: ProductColor[];
+  /** Whether customers may add a waistcoat (5m instead of 4m). */
+  waistcoatEnabled: boolean;
+  /** Available fabric meters remaining. */
+  stockMeters: number;
+  /** Total meter capacity used as the base for the low-stock percentage. */
+  stockTotalMeters: number;
+  /** Low-stock alert threshold as a percentage (0-100) of stockTotalMeters. */
+  lowStockThresholdPercent: number;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface ProductVariant {
-  id: string;
-  productId: string;
-  sku: string;
-  size: string;
-  color: string;
-  colorHex?: string;
-  priceOverride?: number;
-  availableQuantity: number;
-  lowStockThreshold: number;
-}
-
 export type CategoryKind = "category" | "collection";
+
+/** Seasons a category can be tagged with (multi-select). */
+export const KNOWN_SEASONS = [
+  "Winter",
+  "Summer",
+  "Spring",
+  "Autumn",
+  "Festive",
+] as const;
 
 export interface Category {
   id: string;
@@ -50,6 +77,7 @@ export interface Category {
   description: string;
   displayOrder: number;
   kind: CategoryKind;
+  seasons: string[];
 }
 
 export interface Customer {
@@ -120,25 +148,31 @@ export interface OrderItem {
   id: string;
   orderId: string;
   productId: string;
-  variantId: string;
   productName: string;
-  variantLabel: string;
+  /** Display label, e.g. "Emerald · Suit with Waistcoat". */
+  itemLabel: string;
   sku: string;
+  colorName?: string;
+  colorHex?: string;
+  purchaseOption: PurchaseOption;
   quantity: number;
+  /** Fabric meters consumed by this line (quantity × meters per unit). */
+  meters: number;
   unitPrice: number;
 }
 
 export type InventoryMovementReason =
   | "Stock Received"
   | "Manual Adjustment"
-  | "Order Confirmed"
+  | "Order Placed"
   | "Order Cancelled"
   | "Return"
   | "Damaged";
 
 export interface InventoryMovement {
   id: string;
-  variantId: string;
+  productId: string;
+  /** Meter delta (positive = stock in, negative = stock out). */
   quantityChange: number;
   reason: InventoryMovementReason;
   actorId: string;
@@ -147,11 +181,7 @@ export interface InventoryMovement {
   timestamp: string;
 }
 
-export type AdminRole =
-  | "OWNER_SUPER_ADMIN"
-  | "STORE_MANAGER"
-  | "ORDER_STAFF"
-  | "ANALYST_READ_ONLY";
+export type AdminRole = "SUPER_ADMIN" | "MANAGER";
 
 export type Permission =
   | "dashboard:view"
@@ -162,11 +192,10 @@ export type Permission =
   | "inventory:adjust"
   | "inventory:thresholds"
   | "orders:view_all"
-  | "orders:view_assigned"
   | "orders:update_status"
+  | "orders:approve"
   | "orders:export"
   | "customers:view_full"
-  | "customers:view_limited"
   | "customers:write_notes"
   | "promotions:view"
   | "promotions:write"
@@ -262,8 +291,15 @@ export interface DashboardMetrics {
   orderValueByStatus: Record<OrderStatus, number>;
   activeProductCount: number;
   publishedProductCount: number;
-  outOfStockVariantCount: number;
-  lowStockVariantCount: number;
+  outOfStockProductCount: number;
+  lowStockProductCount: number;
+  lowStockProducts: Array<{
+    productId: string;
+    sku: string;
+    productName: string;
+    stockMeters: number;
+    thresholdMeters: number;
+  }>;
   topProductsByUnits: Array<{
     productId: string;
     name: string;

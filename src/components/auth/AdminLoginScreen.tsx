@@ -34,12 +34,12 @@ export function AdminLoginScreen({
       const user = await login(email, password);
       if (
         isManagerPortal &&
-        user.role !== "STORE_MANAGER" &&
-        user.role !== "OWNER_SUPER_ADMIN"
+        user.role !== "MANAGER" &&
+        user.role !== "SUPER_ADMIN"
       ) {
         await logout();
         setError(
-          "Manager Portal access requires Store Manager or Owner credentials."
+          "Manager Portal access requires Manager or Super Admin credentials."
         );
         setSubmitting(false);
         return;

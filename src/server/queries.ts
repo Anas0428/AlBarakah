@@ -1,6 +1,6 @@
 import { maskAddress, maskPhoneNumber } from "@/lib/format";
 import { ROLE_DEFINITIONS } from "@/lib/permissions";
-import type { ProductWithVariants } from "@/services/catalogService";
+import type { StorefrontProduct } from "@/services/catalogService";
 import type { OrderDetailView, OrderSummaryView } from "@/services/orderService";
 import { AdminUser, Customer, Order } from "@/types/domain";
 import type { PersistedAdminUser, PersistedDatabaseSnapshot } from "./db";
@@ -17,10 +17,10 @@ export function sanitizeAdminUser(u: PersistedAdminUser): AdminUser {
   };
 }
 
-export function listProductsWithVariants(
+export function listStoreProducts(
   snapshot: PersistedDatabaseSnapshot,
   onlyPublishedVisible = false
-): ProductWithVariants[] {
+): StorefrontProduct[] {
   const catMap = new Map(snapshot.categories.map((c) => [c.id, c.name]));
 
   const filtered = onlyPublishedVisible
@@ -31,21 +31,29 @@ export function listProductsWithVariants(
 
   return [...filtered]
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .map((product) => {
-      const variants = snapshot.variants.filter(
-        (v) => v.productId === product.id
-      );
-      const totalStock = variants.reduce(
-        (sum, v) => sum + v.availableQuantity,
-        0
-      );
-      return {
-        ...product,
-        variants,
-        totalStock,
-        categoryName: catMap.get(product.categoryId) ?? "Uncategorized",
-      };
-    });
+    .map((product) => ({
+      ...product,
+      categoryName: catMap.get(product.categoryId) ?? "Uncategorized",
+    }));
+}
+
+/** Low-stock helpers shared by storefront warnings and admin dashboards. */
+export function productLowStockThresholdMeters(product: {
+  stockTotalMeters: number;
+  lowStockThresholdPercent: number;
+}): number {
+  return (product.stockTotalMeters * product.lowStockThresholdPercent) / 100;
+}
+
+export function isProductLowStock(product: {
+  stockMeters: number;
+  stockTotalMeters: number;
+  lowStockThresholdPercent: number;
+}): boolean {
+  if (product.stockMeters <= 0) return false;
+  return (
+    product.stockMeters <= productLowStockThresholdMeters(product)
+  );
 }
 
 export function buildCustomerView(

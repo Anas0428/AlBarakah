@@ -5,7 +5,7 @@ import { readDbSnapshot } from "@/server/db";
 import { buildOrderSummary } from "@/server/queries";
 
 export async function GET() {
-  const auth = await requireAdmin(["orders:view_all", "orders:view_assigned"]);
+  const auth = await requireAdmin("orders:view_all");
   if (!auth.ok) return auth.response;
 
   const db = await readDbSnapshot();

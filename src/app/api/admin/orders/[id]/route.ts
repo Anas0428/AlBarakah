@@ -9,7 +9,7 @@ export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireAdmin(["orders:view_all", "orders:view_assigned"]);
+  const auth = await requireAdmin("orders:view_all");
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;

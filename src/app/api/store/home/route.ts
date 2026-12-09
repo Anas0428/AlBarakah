@@ -1,11 +1,11 @@
 import { connection, NextResponse } from "next/server";
 import { readDbSnapshot } from "@/server/db";
-import { listProductsWithVariants } from "@/server/queries";
+import { listStoreProducts } from "@/server/queries";
 
 export async function GET() {
   await connection();
   const db = await readDbSnapshot();
-  const published = listProductsWithVariants(db, true);
+  const published = listStoreProducts(db, true);
   const allCats = [...db.categories].sort(
     (a, b) => a.displayOrder - b.displayOrder
   );

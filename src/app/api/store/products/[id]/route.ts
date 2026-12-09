@@ -1,6 +1,6 @@
 import { connection, NextRequest, NextResponse } from "next/server";
 import { readDbSnapshot } from "@/server/db";
-import { listProductsWithVariants } from "@/server/queries";
+import { listStoreProducts } from "@/server/queries";
 
 export async function GET(
   _req: NextRequest,
@@ -9,7 +9,7 @@ export async function GET(
   await connection();
   const { id } = await context.params;
   const db = await readDbSnapshot();
-  const published = listProductsWithVariants(db, true);
+  const published = listStoreProducts(db, true);
   const product = published.find((p) => p.id === id) ?? null;
   const relatedProducts = product
     ? published

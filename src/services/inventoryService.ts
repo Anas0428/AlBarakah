@@ -1,39 +1,38 @@
 import {
   InventoryMovement,
   InventoryMovementReason,
+  Product,
   ProductStatus,
-  ProductVariant,
 } from "@/types/domain";
 import { apiJson } from "./apiClient";
 
-export interface VariantInventoryRow extends ProductVariant {
+export interface ProductInventoryRow extends Product {
   productName: string;
   productStatus: ProductStatus;
   categoryName: string;
   stockState: "in_stock" | "low_stock" | "out_of_stock";
+  thresholdMeters: number;
 }
 
 export interface MovementHistoryRow extends InventoryMovement {
-  variantSku: string;
-  variantLabel: string;
+  productSku: string;
   productName: string;
 }
 
 export interface RecordMovementInput {
-  variantId: string;
+  productId: string;
+  /** Meter delta (positive = stock in, negative = stock out). */
   quantityChange: number;
   reason: InventoryMovementReason;
-  actorId: string;
-  actorName: string;
   note?: string;
 }
 
 export const inventoryService = {
-  async listVariantInventory(): Promise<VariantInventoryRow[]> {
-    const data = await apiJson<{ variants: VariantInventoryRow[] }>(
+  async listProductInventory(): Promise<ProductInventoryRow[]> {
+    const data = await apiJson<{ products: ProductInventoryRow[] }>(
       "/api/admin/inventory"
     );
-    return data.variants;
+    return data.products;
   },
 
   async listMovementHistory(): Promise<MovementHistoryRow[]> {
@@ -49,7 +48,7 @@ export const inventoryService = {
       {
         method: "POST",
         body: JSON.stringify({
-          variantId: input.variantId,
+          productId: input.productId,
           quantityChange: input.quantityChange,
           reason: input.reason,
           note: input.note,
@@ -60,16 +59,16 @@ export const inventoryService = {
   },
 
   async updateLowStockThreshold(
-    variantId: string,
-    threshold: number
-  ): Promise<ProductVariant> {
-    const data = await apiJson<{ variant: ProductVariant }>(
-      `/api/admin/inventory/thresholds/${encodeURIComponent(variantId)}`,
+    productId: string,
+    percent: number
+  ): Promise<Product> {
+    const data = await apiJson<{ product: Product }>(
+      `/api/admin/inventory/thresholds/${encodeURIComponent(productId)}`,
       {
         method: "PATCH",
-        body: JSON.stringify({ threshold }),
+        body: JSON.stringify({ percent }),
       }
     );
-    return data.variant;
+    return data.product;
   },
 };

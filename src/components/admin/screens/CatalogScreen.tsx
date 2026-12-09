@@ -15,9 +15,9 @@ import { formatCurrency } from "@/lib/format";
 import { ROLE_DEFINITIONS } from "@/lib/permissions";
 import {
   catalogService,
-  ProductWithVariants,
+  StorefrontProduct,
 } from "@/services/catalogService";
-import { Category, ProductStatus } from "@/types/domain";
+import { Category, KNOWN_SEASONS, ProductStatus } from "@/types/domain";
 import {
   AccessDenied,
   Badge,
@@ -34,7 +34,7 @@ export default function CatalogPage() {
   const [activeTab, setActiveTab] = useState<"products" | "categories">(
     "products"
   );
-  const [products, setProducts] = useState<ProductWithVariants[]>([]);
+  const [products, setProducts] = useState<StorefrontProduct[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | ProductStatus>("all");
@@ -42,7 +42,7 @@ export default function CatalogPage() {
 
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] =
-    useState<ProductWithVariants | null>(null);
+    useState<StorefrontProduct | null>(null);
 
   const [catModalOpen, setCatModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
@@ -51,6 +51,7 @@ export default function CatalogPage() {
   const [catDesc, setCatDesc] = useState("");
   const [catOrder, setCatOrder] = useState("1");
   const [catKind, setCatKind] = useState<"category" | "collection">("category");
+  const [catSeasons, setCatSeasons] = useState<string[]>([]);
 
   useEffect(() => {
     if (!can("catalog:view")) return;
@@ -85,8 +86,8 @@ export default function CatalogPage() {
       !searchQuery.trim() ||
       p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       p.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.variants.some((v) =>
-        v.sku.toLowerCase().includes(searchQuery.toLowerCase())
+      p.colors.some((c) =>
+        c.name.toLowerCase().includes(searchQuery.toLowerCase())
       );
     const matchesStatus = statusFilter === "all" || p.status === statusFilter;
     const matchesCategory =
@@ -95,7 +96,7 @@ export default function CatalogPage() {
   });
 
   const handleStatusChange = async (
-    product: ProductWithVariants,
+    product: StorefrontProduct,
     nextStatus: ProductStatus
   ) => {
     try {
@@ -118,12 +119,14 @@ export default function CatalogPage() {
       setCatDesc(cat.description);
       setCatOrder(String(cat.displayOrder));
       setCatKind(cat.kind);
+      setCatSeasons(cat.seasons ?? []);
     } else {
       setCatName("");
       setCatSlug("");
       setCatDesc("");
       setCatOrder(String(categories.length + 1));
       setCatKind("category");
+      setCatSeasons([]);
     }
     setCatModalOpen(true);
   };
@@ -139,6 +142,7 @@ export default function CatalogPage() {
         description: catDesc,
         displayOrder: Number(catOrder) || 1,
         kind: catKind,
+        seasons: catSeasons,
       });
       setCatModalOpen(false);
       bumpDataVersion();
@@ -159,7 +163,7 @@ export default function CatalogPage() {
     <div className="space-y-6">
       <PageHeader
         title="Product Catalog"
-        description="Manage textile products, size/color variants, media galleries, categories, and seasonal collections."
+        description="Manage unstitched fabric products, colors, meter stock, categories, and seasons."
         actions={
           canWrite ? (
             <div className="flex flex-wrap gap-2">
@@ -279,7 +283,7 @@ export default function CatalogPage() {
                     <th className="px-4 py-3">Product</th>
                     <th className="px-4 py-3">Category</th>
                     <th className="px-4 py-3">Price</th>
-                    <th className="px-4 py-3">Variants &amp; Stock</th>
+                    <th className="px-4 py-3">Stock &amp; Colors</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
@@ -345,23 +349,21 @@ export default function CatalogPage() {
                         </td>
                         <td className="px-4 py-3 text-xs">
                           <div className="font-medium text-stone-800">
-                            {product.variants.length} variants ·{" "}
-                            {product.totalStock} units
+                            {product.stockMeters}m fabric
+                            {product.waistcoatEnabled ? " · +waistcoat" : ""}
                           </div>
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {product.variants.slice(0, 3).map((v) => (
+                          <div className="mt-1 flex flex-wrap items-center gap-1">
+                            {product.colors.slice(0, 4).map((c) => (
                               <span
-                                key={v.id}
-                                className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] text-stone-700"
-                              >
-                                {v.size}/{v.color}: {v.availableQuantity}
-                              </span>
+                                key={c.id}
+                                title={`${c.name} ${c.hex}`}
+                                className="h-3.5 w-3.5 rounded-full border border-stone-300"
+                                style={{ backgroundColor: c.hex }}
+                              />
                             ))}
-                            {product.variants.length > 3 ? (
-                              <span className="text-[10px] text-stone-500">
-                                +{product.variants.length - 3} more
-                              </span>
-                            ) : null}
+                            <span className="text-[10px] text-stone-500">
+                              {product.colors.length} color(s)
+                            </span>
                           </div>
                         </td>
                         <td className="px-4 py-3">
@@ -431,6 +433,7 @@ export default function CatalogPage() {
                   <th className="px-4 py-3">Name</th>
                   <th className="px-4 py-3">Slug</th>
                   <th className="px-4 py-3">Type</th>
+                  <th className="px-4 py-3">Seasons</th>
                   <th className="px-4 py-3">Description</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
@@ -453,6 +456,22 @@ export default function CatalogPage() {
                       >
                         {cat.kind === "collection" ? "Collection" : "Category"}
                       </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-stone-600">
+                      {cat.seasons && cat.seasons.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {cat.seasons.map((s) => (
+                            <span
+                              key={s}
+                              className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-medium text-stone-600"
+                            >
+                              {s}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-stone-400">—</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-xs text-stone-600">
                       {cat.description}
@@ -571,6 +590,44 @@ export default function CatalogPage() {
                 className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
               />
             </div>
+          </div>
+
+          <div>
+            <span className="block text-xs font-medium text-stone-700">
+              Seasons
+            </span>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {KNOWN_SEASONS.map((season) => {
+                const checked = catSeasons.includes(season);
+                return (
+                  <label
+                    key={season}
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                      checked
+                        ? "border-emerald-700 bg-emerald-50 text-emerald-900"
+                        : "border-stone-300 bg-white text-stone-600 hover:bg-stone-50"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      className="sr-only"
+                      checked={checked}
+                      onChange={() =>
+                        setCatSeasons((prev) =>
+                          checked
+                            ? prev.filter((s) => s !== season)
+                            : [...prev, season]
+                        )
+                      }
+                    />
+                    {season}
+                  </label>
+                );
+              })}
+            </div>
+            <p className="mt-1 text-[11px] text-stone-500">
+              Select one or more seasons for this category.
+            </p>
           </div>
 
           <div>

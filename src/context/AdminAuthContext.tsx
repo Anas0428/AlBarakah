@@ -91,7 +91,7 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     notify("Signed out.", "info");
   }, [notify]);
 
-  const role: AdminRole = currentUser?.role ?? "ANALYST_READ_ONLY";
+  const role: AdminRole = currentUser?.role ?? "MANAGER";
 
   const can = useCallback(
     (permission: Permission) =>

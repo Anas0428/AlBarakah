@@ -7,20 +7,44 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
+import { PurchaseOption } from "@/types/domain";
 
 export interface CartItem {
+  /** Unique cart line key: product + color + purchase option. */
+  itemKey: string;
   productId: string;
-  variantId: string;
   productName: string;
-  variantLabel: string;
+  /** Display label, e.g. "Emerald · Suit with Waistcoat". */
+  itemLabel: string;
   sku: string;
-  size: string;
-  color: string;
+  colorName?: string;
+  colorHex?: string;
+  purchaseOption: PurchaseOption;
+  /** Fabric meters consumed per unit (4 for Suit, 5 for Suit + Waistcoat). */
+  metersPerUnit: number;
   imageUrl: string;
   imageAlt: string;
   unitPrice: number;
   quantity: number;
-  maxStock: number;
+  /** Remaining fabric meters for the whole product. */
+  stockMeters: number;
+}
+
+export function cartItemKey(
+  productId: string,
+  colorName: string | undefined,
+  purchaseOption: PurchaseOption
+): string {
+  return `${productId}::${purchaseOption}::${colorName ?? ""}`;
+}
+
+/** Max purchasable units for a line given remaining product stock. */
+export function maxUnitsForMeters(
+  stockMeters: number,
+  metersPerUnit: number
+): number {
+  if (metersPerUnit <= 0) return 0;
+  return Math.max(0, Math.floor(stockMeters / metersPerUnit));
 }
 
 interface CartStoragePayload {
@@ -28,7 +52,7 @@ interface CartStoragePayload {
   promoCode: string;
 }
 
-const CART_STORAGE_KEY = "albarakah_store_cart_v1";
+const CART_STORAGE_KEY = "albarakah_store_cart_v2";
 const EMPTY_CART: CartStoragePayload = { items: [], promoCode: "" };
 const cartListeners = new Set<() => void>();
 
@@ -92,9 +116,10 @@ interface CartContextValue {
   promoCode: string;
   totalItemCount: number;
   subtotal: number;
+  totalMeters: number;
   addItem: (item: CartItem) => { ok: boolean; message: string };
-  updateQuantity: (variantId: string, nextQuantity: number) => void;
-  removeItem: (variantId: string) => void;
+  updateQuantity: (itemKey: string, nextQuantity: number) => void;
+  removeItem: (itemKey: string) => void;
   setPromoCode: (code: string) => void;
   clearCart: () => void;
   toasts: StoreToast[];
@@ -129,22 +154,37 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const addItem = useCallback(
     (incoming: CartItem): { ok: boolean; message: string } => {
-      if (incoming.maxStock <= 0) {
-        notifyStore("This variant is currently out of stock.", "error");
+      const maxUnits = maxUnitsForMeters(
+        incoming.stockMeters,
+        incoming.metersPerUnit
+      );
+      if (maxUnits <= 0) {
+        notifyStore("This item is currently out of stock.", "error");
         return { ok: false, message: "Out of stock." };
       }
 
       const current = readCartSnapshot();
       const existingIdx = current.items.findIndex(
-        (i) => i.variantId === incoming.variantId
+        (i) => i.itemKey === incoming.itemKey
       );
 
       let nextItems: CartItem[];
       if (existingIdx !== -1) {
         const existing = current.items[existingIdx];
         const desiredQty = existing.quantity + incoming.quantity;
-        if (desiredQty > incoming.maxStock) {
-          const msg = `Maximum ${incoming.maxStock} unit(s) available for ${incoming.variantLabel}.`;
+        // Account for meters already reserved by other lines of the same product.
+        const otherLinesMeters = current.items
+          .filter((i) => i.productId === incoming.productId && i.itemKey !== incoming.itemKey)
+          .reduce((s, i) => s + i.quantity * i.metersPerUnit, 0);
+        const availableForThisLine = Math.max(
+          0,
+          Math.floor(
+            (incoming.stockMeters - otherLinesMeters) / incoming.metersPerUnit
+          )
+        );
+        const effectiveMax = Math.min(maxUnits, availableForThisLine);
+        if (desiredQty > effectiveMax) {
+          const msg = `Only enough fabric for ${effectiveMax} unit(s) of ${incoming.itemLabel}.`;
           notifyStore(msg, "error");
           return { ok: false, message: msg };
         }
@@ -154,41 +194,67 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
                 ...item,
                 quantity: desiredQty,
                 unitPrice: incoming.unitPrice,
-                maxStock: incoming.maxStock,
+                stockMeters: incoming.stockMeters,
               }
             : item
         );
       } else {
-        const clampedQty = Math.min(incoming.quantity, incoming.maxStock);
+        const otherLinesMeters = current.items
+          .filter((i) => i.productId === incoming.productId)
+          .reduce((s, i) => s + i.quantity * i.metersPerUnit, 0);
+        const availableForThisLine = Math.max(
+          0,
+          Math.floor(
+            (incoming.stockMeters - otherLinesMeters) / incoming.metersPerUnit
+          )
+        );
+        const effectiveMax = Math.min(maxUnits, availableForThisLine);
+        const clampedQty = Math.min(incoming.quantity, effectiveMax);
+        if (clampedQty <= 0) {
+          const msg = `Not enough fabric remaining for another ${incoming.itemLabel}.`;
+          notifyStore(msg, "error");
+          return { ok: false, message: msg };
+        }
         nextItems = [...current.items, { ...incoming, quantity: clampedQty }];
       }
 
       writeCartSnapshot({ ...current, items: nextItems });
-      notifyStore(
-        `Added ${incoming.productName} (${incoming.variantLabel}) to cart.`
-      );
+      notifyStore(`Added ${incoming.productName} (${incoming.itemLabel}) to cart.`);
       return { ok: true, message: "Added to cart." };
     },
     [notifyStore]
   );
 
   const updateQuantity = useCallback(
-    (variantId: string, nextQuantity: number) => {
+    (itemKey: string, nextQuantity: number) => {
       const current = readCartSnapshot();
       if (nextQuantity <= 0) {
         writeCartSnapshot({
           ...current,
-          items: current.items.filter((i) => i.variantId !== variantId),
+          items: current.items.filter((i) => i.itemKey !== itemKey),
         });
         return;
       }
 
+      const target = current.items.find((i) => i.itemKey === itemKey);
+      if (!target) return;
+
+      const otherLinesMeters = current.items
+        .filter((i) => i.productId === target.productId && i.itemKey !== itemKey)
+        .reduce((s, i) => s + i.quantity * i.metersPerUnit, 0);
+      const maxForLine = Math.max(
+        0,
+        Math.floor(
+          (target.stockMeters - otherLinesMeters) / target.metersPerUnit
+        )
+      );
+
       const nextItems = current.items.map((item) => {
-        if (item.variantId !== variantId) return item;
-        const clamped = Math.min(nextQuantity, item.maxStock);
-        if (nextQuantity > item.maxStock) {
+        if (item.itemKey !== itemKey) return item;
+        const clamped = Math.min(nextQuantity, maxForLine);
+        if (nextQuantity > maxForLine) {
           notifyStore(
-            `Only ${item.maxStock} unit(s) available for ${item.variantLabel}.`,
+            `Only enough fabric for ${maxForLine} unit(s) of ${item.itemLabel}.`,
             "info"
           );
         }
@@ -199,11 +265,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     [notifyStore]
   );
 
-  const removeItem = useCallback((variantId: string) => {
+  const removeItem = useCallback((itemKey: string) => {
     const current = readCartSnapshot();
     writeCartSnapshot({
       ...current,
-      items: current.items.filter((i) => i.variantId !== variantId),
+      items: current.items.filter((i) => i.itemKey !== itemKey),
     });
   }, []);
 
@@ -224,6 +290,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     (sum, item) => sum + item.unitPrice * item.quantity,
     0
   );
+  const totalMeters = cartState.items.reduce(
+    (sum, item) => sum + item.quantity * item.metersPerUnit,
+    0
+  );
 
   return (
     <CartContext.Provider
@@ -232,6 +302,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         promoCode: cartState.promoCode,
         totalItemCount,
         subtotal,
+        totalMeters,
         addItem,
         updateQuantity,
         removeItem,

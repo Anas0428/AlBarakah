@@ -87,8 +87,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const managerPortalBlocked =
     isManagerPortal &&
     currentUser &&
-    role !== "STORE_MANAGER" &&
-    role !== "OWNER_SUPER_ADMIN";
+    role !== "MANAGER" &&
+    role !== "SUPER_ADMIN";
 
   return (
     <div className="min-h-screen bg-stone-50 text-stone-900">
@@ -225,15 +225,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               </div>
             </div>
 
-            {role === "ANALYST_READ_ONLY" && currentUser ? (
-              <div className="border-t border-stone-200 bg-stone-100 px-4 py-1.5 text-center text-xs text-stone-700">
-                Read-only mode active ({roleDef.label}): viewing dashboards,
-                reports, and records without edit permissions.
-              </div>
-            ) : role === "ORDER_STAFF" && currentUser ? (
+            {isManagerPortal && role === "MANAGER" && currentUser ? (
               <div className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-xs text-amber-900">
-                Scoped Staff View ({currentUser.name}): showing assigned orders
-                and masked customer contact details.
+                Manager view ({currentUser.name}): you can manage products and
+                stock, but only a Super Admin can approve orders.
               </div>
             ) : null}
           </header>

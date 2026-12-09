@@ -10,16 +10,17 @@ export interface RoleDefinition {
 }
 
 /**
- * Centralized Role-Based Access Control matrix aligned with Section 5
- * (Admin Roles and Security) of the Albarakah Textile Project Plan.
+ * Centralized Role-Based Access Control matrix. Only two roles exist:
+ * Super Admin (full access, including order approval) and Manager
+ * (products, stock, and order viewing — but no order approval).
  */
 export const ROLE_DEFINITIONS: Record<AdminRole, RoleDefinition> = {
-  OWNER_SUPER_ADMIN: {
-    role: "OWNER_SUPER_ADMIN",
-    label: "Owner / Super Admin",
-    shortLabel: "Owner",
+  SUPER_ADMIN: {
+    role: "SUPER_ADMIN",
+    label: "Super Admin",
+    shortLabel: "Super Admin",
     description:
-      "Full access to all settings, staff accounts, products, inventory, orders, reports, and exports.",
+      "Full access to all settings, staff accounts, products, inventory, orders, approvals, reports, and exports.",
     badgeTone: "emerald",
     permissions: [
       "dashboard:view",
@@ -31,6 +32,7 @@ export const ROLE_DEFINITIONS: Record<AdminRole, RoleDefinition> = {
       "inventory:thresholds",
       "orders:view_all",
       "orders:update_status",
+      "orders:approve",
       "orders:export",
       "customers:view_full",
       "customers:write_notes",
@@ -41,12 +43,12 @@ export const ROLE_DEFINITIONS: Record<AdminRole, RoleDefinition> = {
       "settings:manage",
     ],
   },
-  STORE_MANAGER: {
-    role: "STORE_MANAGER",
-    label: "Store Manager",
+  MANAGER: {
+    role: "MANAGER",
+    label: "Manager",
     shortLabel: "Manager",
     description:
-      "Manages products, inventory, orders, customer service, promotions, and operational reports.",
+      "Adds products, manages stock, and views orders. Cannot approve orders — approval is Super Admin only.",
     badgeTone: "indigo",
     permissions: [
       "dashboard:view",
@@ -62,50 +64,12 @@ export const ROLE_DEFINITIONS: Record<AdminRole, RoleDefinition> = {
       "customers:view_full",
       "customers:write_notes",
       "promotions:view",
-      "promotions:write",
-      "reports:export",
-    ],
-  },
-  ORDER_STAFF: {
-    role: "ORDER_STAFF",
-    label: "Order Staff",
-    shortLabel: "Order Staff",
-    description:
-      "Views and updates assigned orders with limited customer details; read-only stock visibility.",
-    badgeTone: "amber",
-    permissions: [
-      "dashboard:view",
-      "inventory:view",
-      "orders:view_assigned",
-      "orders:update_status",
-      "customers:view_limited",
-    ],
-  },
-  ANALYST_READ_ONLY: {
-    role: "ANALYST_READ_ONLY",
-    label: "Analyst / Read-only",
-    shortLabel: "Analyst",
-    description:
-      "Views dashboards, reports, catalog, inventory, and orders without modifying store data.",
-    badgeTone: "slate",
-    permissions: [
-      "dashboard:view",
-      "catalog:view",
-      "inventory:view",
-      "orders:view_all",
-      "customers:view_limited",
-      "promotions:view",
       "reports:export",
     ],
   },
 };
 
-export const ALL_ROLES: AdminRole[] = [
-  "OWNER_SUPER_ADMIN",
-  "STORE_MANAGER",
-  "ORDER_STAFF",
-  "ANALYST_READ_ONLY",
-];
+export const ALL_ROLES: AdminRole[] = ["SUPER_ADMIN", "MANAGER"];
 
 /** Check whether a given role grants the requested permission. */
 export function hasPermission(role: AdminRole, permission: Permission): boolean {
@@ -141,26 +105,26 @@ export const ADMIN_NAV_ITEMS: NavItemConfig[] = [
   {
     href: "/catalog",
     label: "Catalog",
-    description: "Products, variants, categories, and media",
+    description: "Products, categories, seasons, and media",
     requiredAnyPermissions: ["catalog:view"],
   },
   {
     href: "/inventory",
     label: "Inventory",
-    description: "Variant stock levels and movement log",
+    description: "Fabric meter stock levels and movement log",
     requiredAnyPermissions: ["inventory:view"],
   },
   {
     href: "/orders",
     label: "Orders",
     description: "WhatsApp & store order fulfillment",
-    requiredAnyPermissions: ["orders:view_all", "orders:view_assigned"],
+    requiredAnyPermissions: ["orders:view_all"],
   },
   {
     href: "/customers",
     label: "Customers",
     description: "Customer directory and repeat insights",
-    requiredAnyPermissions: ["customers:view_full", "customers:view_limited"],
+    requiredAnyPermissions: ["customers:view_full"],
   },
   {
     href: "/promotions",

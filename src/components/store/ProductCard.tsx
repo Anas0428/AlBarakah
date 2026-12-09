@@ -3,20 +3,13 @@
 import React from "react";
 import Link from "next/link";
 import { formatCurrency } from "@/lib/format";
-import { ProductWithVariants } from "@/services/catalogService";
+import { StorefrontProduct } from "@/services/catalogService";
 
-export function ProductCard({ product }: { product: ProductWithVariants }) {
+export function ProductCard({ product }: { product: StorefrontProduct }) {
   const primaryImage =
     product.images.find((i) => i.isPrimary) ?? product.images[0];
-  const hasStock = product.totalStock > 0;
-  const uniqueColors = Array.from(
-    new Map(
-      product.variants.map((v) => [
-        v.color,
-        { color: v.color, hex: v.colorHex || "#64748b" },
-      ])
-    ).values()
-  );
+  const hasStock = product.stockMeters > 0;
+  const uniqueColors = product.colors.slice(0, 4);
 
   const discountPct =
     product.salePrice && product.basePrice > product.salePrice
@@ -84,16 +77,21 @@ export function ProductCard({ product }: { product: ProductWithVariants }) {
 
           <div
             className="flex items-center gap-1"
-            aria-label={`Available colors: ${uniqueColors.map((c) => c.color).join(", ")}`}
+            aria-label={`Available colors: ${product.colors.map((c) => c.name).join(", ")}`}
           >
-            {uniqueColors.slice(0, 4).map((c) => (
+            {uniqueColors.map((c) => (
               <span
-                key={c.color}
-                title={c.color}
+                key={c.id}
+                title={c.name}
                 className="h-3.5 w-3.5 rounded-full border border-stone-300"
                 style={{ backgroundColor: c.hex }}
               />
             ))}
+            {product.colors.length > 4 ? (
+              <span className="text-[10px] text-stone-400">
+                +{product.colors.length - 4}
+              </span>
+            ) : null}
           </div>
         </div>
       </div>

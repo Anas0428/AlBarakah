@@ -16,7 +16,7 @@ import { useAdminAuth } from "@/context/AdminAuthContext";
 import { exportToCsv, formatCurrency, formatDateTime } from "@/lib/format";
 import { getPortalPrefix } from "@/lib/permissions";
 import { analyticsService } from "@/services/analyticsService";
-import { inventoryService, VariantInventoryRow } from "@/services/inventoryService";
+import { inventoryService, ProductInventoryRow } from "@/services/inventoryService";
 import {
   DashboardMetrics,
   DateRangeFilter,
@@ -53,8 +53,8 @@ export default function DashboardScreen() {
     preset: "last_30_days",
   });
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
-  const [lowStockVariants, setLowStockVariants] = useState<
-    VariantInventoryRow[]
+  const [lowStockProducts, setLowStockProducts] = useState<
+    ProductInventoryRow[]
   >([]);
   const [topRankMode, setTopRankMode] = useState<"units" | "revenue">("revenue");
 
@@ -63,12 +63,12 @@ export default function DashboardScreen() {
     let active = true;
     Promise.all([
       analyticsService.getDashboardMetrics(dateFilter),
-      inventoryService.listVariantInventory(),
-    ]).then(([m, variants]) => {
+      inventoryService.listProductInventory(),
+    ]).then(([m, products]) => {
       if (!active) return;
       setMetrics(m);
-      setLowStockVariants(
-        variants.filter((v) => v.stockState !== "in_stock").slice(0, 6)
+      setLowStockProducts(
+        products.filter((p) => p.stockState !== "in_stock").slice(0, 6)
       );
     });
     return () => {
@@ -247,10 +247,10 @@ export default function DashboardScreen() {
         <StatCard
           label="Products & Stock"
           value={`${metrics.publishedProductCount} / ${metrics.activeProductCount}`}
-          subtext={`${metrics.lowStockVariantCount} low-stock · ${metrics.outOfStockVariantCount} out-of-stock variants`}
+          subtext={`${metrics.lowStockProductCount} low-stock · ${metrics.outOfStockProductCount} out-of-stock products`}
           icon={<Boxes className="h-4 w-4 text-amber-600" />}
           tone={
-            metrics.outOfStockVariantCount + metrics.lowStockVariantCount > 0
+            metrics.outOfStockProductCount + metrics.lowStockProductCount > 0
               ? "warning"
               : "default"
           }
@@ -488,37 +488,37 @@ export default function DashboardScreen() {
           </div>
 
           <div className="mt-4 divide-y divide-stone-100">
-            {lowStockVariants.length === 0 ? (
+            {lowStockProducts.length === 0 ? (
               <p className="py-4 text-center text-xs text-stone-500">
-                All variants are currently above low-stock thresholds.
+                All products are currently above low-stock thresholds.
               </p>
             ) : (
-              lowStockVariants.map((variant) => (
+              lowStockProducts.map((product) => (
                 <div
-                  key={variant.id}
+                  key={product.id}
                   className="flex items-center justify-between gap-3 py-2.5"
                 >
                   <div className="min-w-0">
                     <div className="truncate text-sm font-medium text-stone-900">
-                      {variant.productName}
+                      {product.name}
                     </div>
                     <div className="text-xs text-stone-500">
-                      <span className="font-mono">{variant.sku}</span> ·{" "}
-                      {variant.size} / {variant.color}
+                      <span className="font-mono">{product.sku}</span> ·{" "}
+                      {product.colors.map((c) => c.name).join(", ") || "No colors"}
                     </div>
                   </div>
                   <div className="shrink-0 text-right">
                     <Badge
                       tone={
-                        variant.stockState === "out_of_stock" ? "rose" : "amber"
+                        product.stockState === "out_of_stock" ? "rose" : "amber"
                       }
                     >
-                      {variant.availableQuantity === 0
+                      {product.stockMeters <= 0
                         ? "Out of Stock"
-                        : `${variant.availableQuantity} left`}
+                        : `${product.stockMeters}m left`}
                     </Badge>
                     <div className="mt-0.5 text-[11px] text-stone-400">
-                      Threshold: {variant.lowStockThreshold}
+                      Threshold: {product.lowStockThresholdPercent}%
                     </div>
                   </div>
                 </div>

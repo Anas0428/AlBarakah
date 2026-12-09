@@ -85,7 +85,7 @@ export default function OrdersPage() {
   const [assignedStaffId, setAssignedStaffId] = useState("");
   const [internalNotes, setInternalNotes] = useState("");
 
-  const hasAccess = can("orders:view_all") || can("orders:view_assigned");
+  const hasAccess = can("orders:view_all");
 
   useEffect(() => {
     if (!hasAccess || !currentUser) return;
@@ -117,6 +117,7 @@ export default function OrdersPage() {
   }
 
   const canUpdateOrders = can("orders:update_status");
+  const canApproveOrders = can("orders:approve");
   const canExportOrders = can("orders:export");
 
   const filteredOrders = orders.filter((o) => {
@@ -266,13 +267,14 @@ export default function OrdersPage() {
     if (!selectedOrder) return;
     exportToCsv(
       `${selectedOrder.orderNumber}-packing-slip.csv`,
-      ["Order #", "SKU", "Product", "Variant", "Quantity", "Unit Price", "Line Total"],
+      ["Order #", "SKU", "Product", "Item", "Quantity", "Meters", "Unit Price", "Line Total"],
       selectedOrder.items.map((item) => [
         selectedOrder.orderNumber,
         item.sku,
         item.productName,
-        item.variantLabel,
+        item.itemLabel,
         item.quantity,
+        item.meters,
         item.unitPrice,
         item.quantity * item.unitPrice,
       ])
@@ -527,8 +529,12 @@ export default function OrdersPage() {
                       placeholder="Optional note for status change log..."
                       className="min-w-[200px] flex-1 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs"
                     />
-                    {ALLOWED_ORDER_TRANSITIONS[selectedOrder.status].map(
-                      (nextStatus) => {
+                    {ALLOWED_ORDER_TRANSITIONS[selectedOrder.status]
+                      .filter(
+                        (nextStatus) =>
+                          nextStatus !== "Confirmed" || canApproveOrders
+                      )
+                      .map((nextStatus) => {
                         const isTerminal =
                           nextStatus === "Cancelled" ||
                           nextStatus === "Returned";
@@ -546,9 +552,16 @@ export default function OrdersPage() {
                             Mark {nextStatus}
                           </button>
                         );
-                      }
-                    )}
+                      })}
                   </div>
+
+                  {canUpdateOrders && !canApproveOrders ? (
+                    <p className="text-[11px] text-stone-500">
+                      Order approval (moving to Confirmed) is restricted to a
+                      Super Admin. You can still update other statuses,
+                      payment, and delivery details.
+                    </p>
+                  ) : null}
 
                   {pendingTerminalStatus ? (
                     <div className="flex flex-wrap items-center gap-2 border-t border-stone-200 pt-2.5">
@@ -610,8 +623,9 @@ export default function OrdersPage() {
                 <table className="min-w-full divide-y divide-stone-200 text-xs">
                   <thead className="bg-stone-50 text-left font-semibold uppercase text-stone-500">
                     <tr>
-                      <th className="px-3 py-2">Item &amp; Variant</th>
+                      <th className="px-3 py-2">Item</th>
                       <th className="px-3 py-2">Qty</th>
+                      <th className="px-3 py-2">Meters</th>
                       <th className="px-3 py-2 text-right">Unit Price</th>
                       <th className="px-3 py-2 text-right">Total</th>
                     </tr>
@@ -624,12 +638,15 @@ export default function OrdersPage() {
                             {item.productName}
                           </div>
                           <div className="text-[11px] text-stone-500">
-                            {item.variantLabel} ·{" "}
+                            {item.itemLabel} ·{" "}
                             <span className="font-mono">{item.sku}</span>
                           </div>
                         </td>
                         <td className="px-3 py-2 tabular-nums">
                           {item.quantity}
+                        </td>
+                        <td className="px-3 py-2 tabular-nums text-stone-600">
+                          {item.meters}m
                         </td>
                         <td className="px-3 py-2 text-right tabular-nums">
                           {formatCurrency(item.unitPrice)}

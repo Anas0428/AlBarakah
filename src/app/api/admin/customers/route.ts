@@ -5,10 +5,7 @@ import { requireAdmin } from "@/server/auth";
 import { readDbSnapshot } from "@/server/db";
 
 export async function GET() {
-  const auth = await requireAdmin([
-    "customers:view_full",
-    "customers:view_limited",
-  ]);
+  const auth = await requireAdmin("customers:view_full");
   if (!auth.ok) return auth.response;
 
   const db = await readDbSnapshot();

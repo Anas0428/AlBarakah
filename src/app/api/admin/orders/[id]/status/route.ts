@@ -16,12 +16,7 @@ const ALLOWED_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   Returned: [],
 };
 
-const STOCK_RESERVED_STATES: OrderStatus[] = [
-  "Confirmed",
-  "Processing",
-  "Dispatched",
-  "Delivered",
-];
+const STOCK_RESTORED_STATUSES: OrderStatus[] = ["Cancelled", "Returned"];
 
 export async function PATCH(
   req: NextRequest,
@@ -47,6 +42,21 @@ export async function PATCH(
     return NextResponse.json(
       { error: "nextStatus is required." },
       { status: 400 }
+    );
+  }
+
+  // Order approval (confirming a New/Pending order) is Super Admin only.
+  // Managers may perform other status transitions but cannot approve.
+  if (
+    nextStatus === "Confirmed" &&
+    !hasPermission(auth.user.role, "orders:approve")
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Only a Super Admin can approve (confirm) orders. Managers cannot approve orders.",
+      },
+      { status: 403 }
     );
   }
 
@@ -85,52 +95,29 @@ export async function PATCH(
       const items = db.orderItems.filter((i) => i.orderId === current.id);
       const now = new Date().toISOString();
 
-      const wasReserved = STOCK_RESERVED_STATES.includes(current.status);
-      const willReserve = STOCK_RESERVED_STATES.includes(nextStatus);
-
-      if (!wasReserved && willReserve) {
+      // Fabric meters were deducted when the order was placed. Restore them
+      // when the order is cancelled or returned.
+      if (STOCK_RESTORED_STATUSES.includes(nextStatus)) {
+        const restoredByProduct = new Map<string, number>();
         for (const item of items) {
-          const vIdx = db.variants.findIndex((v) => v.id === item.variantId);
-          if (vIdx === -1) continue;
-          const variant = db.variants[vIdx];
-          if (variant.availableQuantity < item.quantity) {
-            throw new Error(
-              `Insufficient stock for ${variant.sku} (${variant.availableQuantity} available, ${item.quantity} ordered).`
-            );
-          }
-          db.variants[vIdx] = {
-            ...variant,
-            availableQuantity: variant.availableQuantity - item.quantity,
-          };
-          db.inventoryMovements.unshift({
-            id: generateServerId("mov"),
-            variantId: variant.id,
-            quantityChange: -item.quantity,
-            reason: "Order Confirmed",
-            actorId: auth.user.id,
-            actorName: auth.user.name,
-            note: `${current.orderNumber} confirmed`,
-            timestamp: now,
-          });
+          restoredByProduct.set(
+            item.productId,
+            (restoredByProduct.get(item.productId) ?? 0) + item.meters
+          );
         }
-      }
-
-      if (
-        wasReserved &&
-        (nextStatus === "Cancelled" || nextStatus === "Returned")
-      ) {
-        for (const item of items) {
-          const vIdx = db.variants.findIndex((v) => v.id === item.variantId);
-          if (vIdx === -1) continue;
-          const variant = db.variants[vIdx];
-          db.variants[vIdx] = {
-            ...variant,
-            availableQuantity: variant.availableQuantity + item.quantity,
+        for (const [productId, meters] of restoredByProduct) {
+          if (meters <= 0) continue;
+          const pIdx = db.products.findIndex((p) => p.id === productId);
+          if (pIdx === -1) continue;
+          const product = db.products[pIdx];
+          db.products[pIdx] = {
+            ...product,
+            stockMeters: product.stockMeters + meters,
           };
           db.inventoryMovements.unshift({
             id: generateServerId("mov"),
-            variantId: variant.id,
-            quantityChange: item.quantity,
+            productId: product.id,
+            quantityChange: meters,
             reason: nextStatus === "Returned" ? "Return" : "Order Cancelled",
             actorId: auth.user.id,
             actorName: auth.user.name,

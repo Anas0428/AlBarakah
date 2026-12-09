@@ -144,7 +144,8 @@ export default function StoreHomePage() {
                 7-Day Easy Exchange
               </h2>
               <p className="mt-0.5 text-xs text-stone-600">
-                Stock and final sizing confirmed with you prior to dispatch.
+                Stock and fabric meter quantities confirmed with you prior to
+                dispatch.
               </p>
             </div>
           </div>
@@ -159,8 +160,8 @@ export default function StoreHomePage() {
               Shop by Category
             </h2>
             <p className="mt-1 text-xs text-stone-600 sm:text-sm">
-              Explore unstitched-inspired pret, menswear, trousers, and winter
-              shawls.
+              Explore unstitched suit fabrics, kurtas, trousers, and winter
+              weaves.
             </p>
           </div>
           <Link
@@ -289,7 +290,7 @@ export default function StoreHomePage() {
               New Arrivals
             </h2>
             <p className="mt-1 text-xs text-stone-600 sm:text-sm">
-              Freshly added seasonal styles with live variant availability.
+              Freshly added seasonal fabrics with live meter availability.
             </p>
           </div>
           <Link

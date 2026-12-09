@@ -7,7 +7,23 @@ import {
 } from "@/lib/storefrontHelpers";
 import { generateServerId, mutateDb } from "@/server/db";
 import { checkRateLimit, getClientIp } from "@/server/rateLimit";
-import { Customer, Order, OrderItem } from "@/types/domain";
+import {
+  Customer,
+  metersForOption,
+  Order,
+  OrderItem,
+  Product,
+  purchaseOptionLabel,
+  PurchaseOption,
+} from "@/types/domain";
+
+interface CheckoutItemInput {
+  productId: string;
+  colorName?: string;
+  colorHex?: string;
+  purchaseOption?: PurchaseOption;
+  quantity: number;
+}
 
 interface CheckoutBody {
   customerName?: string;
@@ -16,11 +32,7 @@ interface CheckoutBody {
   city?: string;
   orderNotes?: string;
   promotionCode?: string;
-  items?: Array<{
-    productId: string;
-    variantId: string;
-    quantity: number;
-  }>;
+  items?: CheckoutItemInput[];
 }
 
 export async function POST(req: NextRequest) {
@@ -67,8 +79,19 @@ export async function POST(req: NextRequest) {
       const orderId = generateServerId("ord");
       const orderNumber = `ALB-2026-${1009 + db.orders.length}`;
 
-      const orderItems: OrderItem[] = [];
-      let subtotal = 0;
+      // Aggregate required meters per product across all cart lines so a
+      // customer cannot split one product across colors/options to bypass
+      // the stock check.
+      const metersNeededByProduct = new Map<string, number>();
+      const validatedLines: Array<{
+        product: Product;
+        colorName?: string;
+        colorHex?: string;
+        purchaseOption: PurchaseOption;
+        quantity: number;
+        meters: number;
+        unitPrice: number;
+      }> = [];
 
       for (const reqItem of reqItems) {
         const product = db.products.find(
@@ -77,40 +100,96 @@ export async function POST(req: NextRequest) {
             p.status === "published" &&
             p.visibility === "visible"
         );
-        const variant = db.variants.find(
-          (v) => v.id === reqItem.variantId && v.productId === reqItem.productId
-        );
-
-        if (!product || !variant) {
+        if (!product) {
           throw new Error("One of the selected items is no longer available.");
         }
+
+        const purchaseOption: PurchaseOption =
+          reqItem.purchaseOption === "suit_waistcoat"
+            ? "suit_waistcoat"
+            : "suit";
+        if (
+          purchaseOption === "suit_waistcoat" &&
+          !product.waistcoatEnabled
+        ) {
+          throw new Error(
+            `${product.name} does not offer the waistcoat option.`
+          );
+        }
+
         const qty = Math.floor(Number(reqItem.quantity));
-        if (variant.availableQuantity <= 0) {
-          throw new Error(
-            `${product.name} (${variant.size} / ${variant.color}) is out of stock.`
-          );
-        }
-        if (!Number.isFinite(qty) || qty < 1 || qty > variant.availableQuantity) {
-          throw new Error(
-            `Only ${variant.availableQuantity} unit(s) available for ${product.name} (${variant.size} / ${variant.color}).`
-          );
+        if (!Number.isFinite(qty) || qty < 1) {
+          throw new Error(`Invalid quantity for ${product.name}.`);
         }
 
-        const unitPrice = getEffectiveUnitPrice(product, variant);
-        subtotal += unitPrice * qty;
+        const colorName = reqItem.colorName?.trim() || undefined;
+        const colorHex = reqItem.colorHex?.trim() || undefined;
+        if (product.colors.length > 0) {
+          const match = product.colors.find(
+            (c) => c.name.toLowerCase() === colorName?.toLowerCase()
+          );
+          if (!match) {
+            throw new Error(`Please choose a color for ${product.name}.`);
+          }
+        }
 
-        orderItems.push({
-          id: generateServerId("oi"),
-          orderId,
-          productId: product.id,
-          variantId: variant.id,
-          productName: product.name,
-          variantLabel: `${variant.size} / ${variant.color}`,
-          sku: variant.sku,
+        const metersPerUnit = metersForOption(purchaseOption);
+        const meters = qty * metersPerUnit;
+        metersNeededByProduct.set(
+          product.id,
+          (metersNeededByProduct.get(product.id) ?? 0) + meters
+        );
+
+        validatedLines.push({
+          product,
+          colorName,
+          colorHex,
+          purchaseOption,
           quantity: qty,
-          unitPrice,
+          meters,
+          unitPrice: getEffectiveUnitPrice(product),
         });
       }
+
+      // Stock check + decrement (meters), never allowing negative stock.
+      const decremented: Array<{ product: Product; meters: number }> = [];
+      for (const [productId, metersNeeded] of metersNeededByProduct) {
+        const pIdx = db.products.findIndex((p) => p.id === productId);
+        const product = db.products[pIdx];
+        if (product.stockMeters < metersNeeded) {
+          throw new Error(
+            `Insufficient fabric for ${product.name}. ${metersNeeded}m required but only ${product.stockMeters}m available.`
+          );
+        }
+        db.products[pIdx] = {
+          ...product,
+          stockMeters: product.stockMeters - metersNeeded,
+        };
+        decremented.push({ product, meters: metersNeeded });
+      }
+
+      let subtotal = 0;
+      const orderItems: OrderItem[] = validatedLines.map((line) => {
+        subtotal += line.unitPrice * line.quantity;
+        const optionLabel = purchaseOptionLabel(line.purchaseOption);
+        const itemLabel = line.colorName
+          ? `${line.colorName} · ${optionLabel}`
+          : optionLabel;
+        return {
+          id: generateServerId("oi"),
+          orderId,
+          productId: line.product.id,
+          productName: line.product.name,
+          itemLabel,
+          sku: line.product.sku,
+          colorName: line.colorName,
+          colorHex: line.colorHex,
+          purchaseOption: line.purchaseOption,
+          quantity: line.quantity,
+          meters: line.meters,
+          unitPrice: line.unitPrice,
+        };
+      });
 
       let discountAmount = 0;
       let appliedCode: string | undefined;
@@ -191,7 +270,6 @@ export async function POST(req: NextRequest) {
         paymentMethod: "WhatsApp Manual",
         paymentStatus: "Unpaid",
         promotionCode: appliedCode,
-        assignedStaffId: "adm-staff",
         internalNotes,
         whatsappHandoffAt: now,
         statusHistory: [
@@ -211,6 +289,19 @@ export async function POST(req: NextRequest) {
 
       db.orders.unshift(order);
       db.orderItems.push(...orderItems);
+
+      for (const { product, meters } of decremented) {
+        db.inventoryMovements.unshift({
+          id: generateServerId("mov"),
+          productId: product.id,
+          quantityChange: -meters,
+          reason: "Order Placed",
+          actorId: "storefront",
+          actorName: "WhatsApp Checkout",
+          note: `${orderNumber} placed`,
+          timestamp: now,
+        });
+      }
 
       const formattedMessage = buildFormattedWhatsAppMessage({
         orderNumber: order.orderNumber,
