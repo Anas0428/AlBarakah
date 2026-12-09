@@ -307,16 +307,16 @@ export function StoreShell({ children }: { children: React.ReactNode }) {
               <div className="flex items-center gap-1.5 font-medium text-emerald-900">
                 <MessageCircle className="h-3.5 w-3.5" />
                 <span>
-                  WhatsApp: {storeContent?.whatsappOrderNumber ?? "+92 300 0845120"}
+                  WhatsApp: {storeContent?.whatsappOrderNumber ?? "+92 325 9082424"}
                 </span>
               </div>
               <div>Phone: {storeContent?.contactPhone ?? "+92 42 3576 1120"}</div>
               <div>
-                Email: {storeContent?.contactEmail ?? "orders@albarakahtextile.com"}
+                Email: {storeContent?.contactEmail ?? "albarakahtextiles.co@gmail.com"}
               </div>
               <div className="text-stone-500">
                 {storeContent?.storeAddress ??
-                  "Liberty Market Textile Arcade, Gulberg III, Lahore"}
+                  "Rail Bazar, Faisalabad, Pakistan"}
               </div>
             </div>
           </div>

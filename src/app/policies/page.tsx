@@ -118,12 +118,12 @@ export default function StorePoliciesPage() {
           </div>
           <p className="mt-2 text-xs text-emerald-900">
             WhatsApp Desk:{" "}
-            <strong>{content?.whatsappOrderNumber ?? "+92 300 0845120"}</strong>{" "}
+            <strong>{content?.whatsappOrderNumber ?? "+92 325 9082424"}</strong>{" "}
             · Phone:{" "}
             <strong>{content?.contactPhone ?? "+92 42 3576 1120"}</strong> ·
             Email:{" "}
             <strong>
-              {content?.contactEmail ?? "orders@albarakahtextile.com"}
+              {content?.contactEmail ?? "albarakahtextiles.co@gmail.com"}
             </strong>
           </p>
         </section>

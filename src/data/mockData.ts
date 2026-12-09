@@ -48,9 +48,9 @@ export function createInitialMockData(): MockDatabaseSnapshot {
     returnPolicy:
       "Unused, unwashed items with original tags may be exchanged or returned within 7 days of delivery. Custom-altered garments are not eligible for return.",
     contactPhone: "+92 42 3576 1120",
-    whatsappOrderNumber: "+92 300 0845120",
-    contactEmail: "orders@albarakahtextile.com",
-    storeAddress: "Suite 12, Liberty Market Textile Arcade, Gulberg III, Lahore",
+    whatsappOrderNumber: "+92 325 9082424",
+    contactEmail: "albarakahtextiles.co@gmail.com",
+    storeAddress: "Rail Bazar, Faisalabad, Pakistan",
     faqs: [
       {
         id: "faq-1",
